@@ -75,6 +75,19 @@ export async function idbSaveProducts(products: Product[]): Promise<void> {
   });
 }
 
+export async function idbSaveProduct(product: Product): Promise<void> {
+  const db = await openOfflineDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('products', 'readwrite');
+    const store = tx.objectStore('products');
+
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+
+    store.put({ ...product, cachedAt: Date.now() });
+  });
+}
+
 export async function idbGetProducts(): Promise<Product[]> {
   const db = await openOfflineDb();
   return new Promise((resolve, reject) => {
@@ -83,6 +96,20 @@ export async function idbGetProducts(): Promise<Product[]> {
     const req = store.getAll();
 
     req.onsuccess = () => resolve((req.result || []) as Product[]);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+export async function idbGetProductById(productId: string): Promise<Product | null> {
+  const cleanId = (productId || '').trim();
+  if (!cleanId) return null;
+  const db = await openOfflineDb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('products', 'readonly');
+    const store = tx.objectStore('products');
+    const req = store.get(cleanId);
+
+    req.onsuccess = () => resolve((req.result as Product | undefined) || null);
     req.onerror = () => reject(req.error);
   });
 }

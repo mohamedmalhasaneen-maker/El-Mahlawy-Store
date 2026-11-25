@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ArrowUpDown,
   Check,
@@ -20,7 +20,6 @@ import { Product, SortOption } from '../../types/store';
 import {
   calculateDiscountPercent,
   calculateSavingsAmount,
-  findProductByShareParam,
   formatPriceEgp,
   getEffectiveProductPrice,
 } from '../../utils/catalogLogic';
@@ -33,9 +32,7 @@ import { Footer } from '../Footer';
 import { ThemeToggle } from '../ThemeToggle';
 import { ValuesAndPrinciplesSection } from '../ValuesAndPrinciplesSection';
 import { MobileMenuDrawer } from './MobileMenuDrawer';
-import { MobileOrderSheet } from './MobileOrderSheet';
 import { MobileProductCard } from './MobileProductCard';
-import { MobileProductSheet } from './MobileProductSheet';
 
 import { PWAInstallButton } from '../PWAInstallButton';
 
@@ -45,12 +42,13 @@ function MobileOfferAddToCartButton({ product }: { product: Product }) {
     <button
       type="button"
       disabled={justAdded}
-      onClick={() =>
+      onClick={(e) => {
+        e.stopPropagation();
         triggerAdd(product, {
-          selectedOption: product.options[0] || '',
+          selectedOption: product.options?.[0] || '',
           quantity: 1,
-        })
-      }
+        });
+      }}
       aria-label={`أضف ${product.name} إلى السلة`}
       className={`inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 rounded-xl px-2.5 py-2 text-[11px] font-extrabold transition-all active:scale-[0.97] whitespace-nowrap cursor-pointer ${
         justAdded
@@ -82,8 +80,6 @@ interface MobileStorefrontProps {
   isDark?: boolean;
   onToggleTheme?: () => void;
   publicOrigin?: string;
-  initialProductId?: string | null;
-  onConsumeInitialProduct?: () => void;
   selectedCategoryId?: string;
   onCategoryChange?: (id: string) => void;
   hasFeaturedProducts?: boolean;
@@ -91,7 +87,8 @@ interface MobileStorefrontProps {
   featuredProducts?: Product[];
   heroSpotlightProduct?: Product;
   onOpenRatingModal?: () => void;
-  onActiveProductChange?: (product: Product | null) => void;
+  onSelectProduct: (product: Product) => void;
+  onOrderProduct: (product: Product) => void;
   onOpenCart?: () => void;
 }
 
@@ -109,8 +106,6 @@ export function MobileStorefront({
   isDark = false,
   onToggleTheme,
   publicOrigin,
-  initialProductId,
-  onConsumeInitialProduct,
   selectedCategoryId = 'all',
   onCategoryChange,
   hasFeaturedProducts = false,
@@ -118,42 +113,23 @@ export function MobileStorefront({
   featuredProducts = [],
   heroSpotlightProduct,
   onOpenRatingModal,
-  onActiveProductChange,
+  onSelectProduct,
+  onOrderProduct,
   onOpenCart,
 }: MobileStorefrontProps) {
   const siteConfig = useSiteConfig();
   const { totals } = useCart();
   const orderedCategories = getOrderedCategories(siteConfig.categories);
   const [drawerOpen, setDrawerOpen] = useState(false);
-  const [detailsProduct, setDetailsProduct] = useState<Product | null>(null);
-  const [orderProduct, setOrderProduct] = useState<Product | null>(null);
 
   const handleOpenDetails = (p: Product) => {
-    setDetailsProduct(p);
-    onActiveProductChange?.(p);
-    recordUsefulActivity('view_product_details', p.name);
-  };
-
-  const handleCloseDetails = () => {
-    setDetailsProduct(null);
-    onActiveProductChange?.(null);
+    onSelectProduct(p);
   };
 
   const handleStartOrder = (p: Product) => {
-    setOrderProduct(p);
+    onOrderProduct(p);
     recordUsefulActivity('start_order', p.name);
   };
-
-  useEffect(() => {
-    if (!initialProductId || products.length === 0) return;
-    if (typeof window !== 'undefined' && window.innerWidth >= 768) return;
-    const matched = findProductByShareParam(products, initialProductId);
-    if (matched) {
-      setDetailsProduct(matched);
-      onActiveProductChange?.(matched);
-      onConsumeInitialProduct?.();
-    }
-  }, [initialProductId, products, onConsumeInitialProduct, onActiveProductChange]);
 
   const scrollToSection = (sectionId: string) => {
     if (sectionId === 'mobile-top' || sectionId === 'top') {
@@ -449,7 +425,8 @@ export function MobileStorefront({
                 return (
                   <article
                     key={offer.id}
-                    className={`rounded-2xl bg-white dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] p-3 flex items-center gap-3 ${
+                    onClick={() => handleOpenDetails(offer)}
+                    className={`rounded-2xl bg-white dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] p-3 flex items-center gap-3 cursor-pointer hover:border-[#38BDF8] transition-colors ${
                       discountedProducts.length > 1
                         ? 'w-[86vw] max-w-[330px] shrink-0 snap-start'
                         : 'w-full'
@@ -457,7 +434,10 @@ export function MobileStorefront({
                   >
                     <button
                       type="button"
-                      onClick={() => handleOpenDetails(offer)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleOpenDetails(offer);
+                      }}
                       aria-label={`تفاصيل عرض ${offer.name}`}
                       className="relative h-22 w-22 shrink-0 rounded-xl bg-[#F2FAFF] dark:bg-[#081830] border border-[#E1F2FE] dark:border-[#1E3F73] p-1.5 overflow-hidden cursor-pointer"
                     >
@@ -465,7 +445,7 @@ export function MobileStorefront({
                         -{pct}%
                       </span>
                       <ProductImage
-                        src={offer.images[0]}
+                        src={offer.images?.[0]}
                         alt={buildProductImageAlt(offer)}
                         containerClassName="h-full w-full rounded-lg bg-[#F2FAFF] dark:bg-[#081830]"
                       />
@@ -479,7 +459,10 @@ export function MobileStorefront({
 
                       <button
                         type="button"
-                        onClick={() => handleOpenDetails(offer)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenDetails(offer);
+                        }}
                         className="mt-0.5 block w-full text-right cursor-pointer"
                       >
                         <h3 className="text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] leading-snug line-clamp-1">
@@ -503,7 +486,10 @@ export function MobileStorefront({
                         <MobileOfferAddToCartButton product={offer} />
                         <button
                           type="button"
-                          onClick={() => setOrderProduct(offer)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleStartOrder(offer);
+                          }}
                           aria-label={`طلب عرض ${offer.name}`}
                           className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] active:scale-[0.98] px-2.5 py-2 text-[11px] font-extrabold text-white whitespace-nowrap cursor-pointer"
                         >
@@ -821,21 +807,6 @@ export function MobileStorefront({
         onAdminClick={onAdminButtonClick}
         hasDiscountOffers={discountedProducts.length > 0 && siteConfig.showOffersSection}
         onOpenRatingModal={onOpenRatingModal}
-      />
-
-      {/* Mobile Product Details Bottom Sheet */}
-      <MobileProductSheet
-        product={detailsProduct}
-        onClose={handleCloseDetails}
-        onOrderProduct={(p) => setOrderProduct(p)}
-        publicOrigin={publicOrigin}
-      />
-
-      {/* Mobile Dedicated WhatsApp Order Bottom Sheet */}
-      <MobileOrderSheet
-        product={orderProduct}
-        onClose={() => setOrderProduct(null)}
-        publicOrigin={publicOrigin}
       />
     </div>
   );

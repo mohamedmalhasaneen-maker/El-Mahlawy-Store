@@ -220,27 +220,34 @@ export function CartAndFavoritesDrawer({
 
                   <div className="space-y-3">
                     {cartItems.map((item) => {
-                      const product = item.productSnapshot;
+                      const product =
+                        products.find((p) => p.id === item.productId) || item.productSnapshot;
                       const unitPrice = getEffectiveProductPrice(product);
                       const hasDiscount = isDiscountActive(product);
                       const subtotal = roundCurrency(unitPrice * item.quantity);
 
+                      const handleOpenFromCart = () => {
+                        onClose();
+                        onViewDetails(product);
+                      };
+
                       return (
                         <div
                           key={item.cartKey}
-                          className="flex items-start gap-3 rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] p-3"
+                          onClick={handleOpenFromCart}
+                          className="flex items-start gap-3 rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] p-3 cursor-pointer hover:border-[#7DD3FC] dark:hover:border-[#38BDF8] transition-colors"
                         >
                           <button
                             type="button"
-                            onClick={() => {
-                              onClose();
-                              onViewDetails(product);
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenFromCart();
                             }}
                             aria-label={`عرض تفاصيل ${product.name}`}
                             className="shrink-0 cursor-pointer"
                           >
                             <ProductImage
-                              src={product.images[0]}
+                              src={product.images?.[0]}
                               alt={product.name}
                               containerClassName="h-18 w-18 shrink-0 rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-1"
                               className="h-full w-full"
@@ -250,9 +257,9 @@ export function CartAndFavoritesDrawer({
                           <div className="min-w-0 flex-1">
                             <button
                               type="button"
-                              onClick={() => {
-                                onClose();
-                                onViewDetails(product);
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleOpenFromCart();
                               }}
                               className="block w-full text-right cursor-pointer"
                             >
@@ -284,12 +291,18 @@ export function CartAndFavoritesDrawer({
                                 {formatPriceEgp(subtotal)} ج.م
                               </p>
 
-                              <div className="flex items-center gap-1.5">
+                              <div
+                                className="flex items-center gap-1.5"
+                                onClick={(e) => e.stopPropagation()}
+                              >
                                 <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-0.5">
                                   <button
                                     type="button"
                                     disabled={item.quantity <= 1}
-                                    onClick={() => updateCartQuantity(item.cartKey, item.quantity - 1)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      updateCartQuantity(item.cartKey, item.quantity - 1);
+                                    }}
                                     aria-label="تقليل الكمية"
                                     className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-[#F2FAFF] dark:hover:bg-[#163663] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                                   >
@@ -300,7 +313,10 @@ export function CartAndFavoritesDrawer({
                                   </span>
                                   <button
                                     type="button"
-                                    onClick={() => updateCartQuantity(item.cartKey, item.quantity + 1)}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      updateCartQuantity(item.cartKey, item.quantity + 1);
+                                    }}
                                     aria-label="زيادة الكمية"
                                     className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-[#F2FAFF] dark:hover:bg-[#163663] cursor-pointer"
                                   >
@@ -310,7 +326,10 @@ export function CartAndFavoritesDrawer({
 
                                 <button
                                   type="button"
-                                  onClick={() => removeFromCart(item.cartKey)}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    removeFromCart(item.cartKey);
+                                  }}
                                   aria-label={`حذف ${product.name} من السلة`}
                                   className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 hover:text-rose-700 transition-colors cursor-pointer"
                                 >
@@ -345,21 +364,26 @@ export function CartAndFavoritesDrawer({
                   {favoriteProducts.map((p) => {
                     const eff = getEffectiveProductPrice(p);
                     const isAdded = addedFavId === p.id;
+                    const handleOpenFavorite = () => {
+                      onClose();
+                      onViewDetails(p);
+                    };
                     return (
                       <div
                         key={p.id}
-                        className="flex items-center gap-3 rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] p-3"
+                        onClick={handleOpenFavorite}
+                        className="flex items-center gap-3 rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] p-3 cursor-pointer hover:border-[#7DD3FC] dark:hover:border-[#38BDF8] transition-colors"
                       >
                         <button
                           type="button"
-                          onClick={() => {
-                            onClose();
-                            onViewDetails(p);
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleOpenFavorite();
                           }}
                           className="shrink-0 cursor-pointer"
                         >
                           <ProductImage
-                            src={p.images[0]}
+                            src={p.images?.[0]}
                             alt={p.name}
                             containerClassName="h-16 w-16 shrink-0 rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-1"
                             className="h-full w-full"
@@ -368,9 +392,9 @@ export function CartAndFavoritesDrawer({
                         <div className="min-w-0 flex-1">
                           <button
                             type="button"
-                            onClick={() => {
-                              onClose();
-                              onViewDetails(p);
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenFavorite();
                             }}
                             className="block w-full text-right cursor-pointer"
                           >
@@ -383,10 +407,16 @@ export function CartAndFavoritesDrawer({
                           </p>
                         </div>
 
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div
+                          className="flex items-center gap-1.5 shrink-0"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           <button
                             type="button"
-                            onClick={() => handleAddFavoriteToCart(p)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleAddFavoriteToCart(p);
+                            }}
                             disabled={isAdded}
                             className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
                               isAdded
@@ -403,7 +433,10 @@ export function CartAndFavoritesDrawer({
                           </button>
                           <button
                             type="button"
-                            onClick={() => toggleFavorite(p.id)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleFavorite(p.id);
+                            }}
                             className="text-rose-500 p-1.5 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-xl cursor-pointer"
                             title="إزالة من المفضلة"
                             aria-label={`إزالة ${p.name} من المفضلة`}

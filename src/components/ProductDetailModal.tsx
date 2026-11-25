@@ -31,6 +31,10 @@ import {
 } from '../utils/catalogLogic';
 import { getCategoryName } from '../constants/categories';
 import { buildProductImageAlt } from '../utils/seo';
+import {
+  formatDiscountEndDateLabel,
+  normalizeProductForDisplay,
+} from '../utils/productResolution';
 import { ProductImage } from './ProductImage';
 import { DiscountCountdownBadge } from './DiscountCountdownBadge';
 
@@ -52,47 +56,63 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
   const [pdfImageSrc, setPdfImageSrc] = useState<string>('');
   const [copied, setCopied] = useState(false);
   const pdfRef = useRef<HTMLDivElement>(null);
+  const lastProductIdRef = useRef<string | null>(null);
 
-  const isFavorite = product ? checkIsFavorite(product.id) : false;
+  const safeProduct = product ? normalizeProductForDisplay(product) : null;
+  const safeProductId = safeProduct?.id ?? null;
+  const firstOption = safeProduct?.options[0] || '';
+  const isFavorite = safeProductId ? checkIsFavorite(safeProductId) : false;
 
   useEffect(() => {
-    if (product) {
+    if (!safeProductId) {
+      lastProductIdRef.current = null;
+      return;
+    }
+    if (lastProductIdRef.current !== safeProductId) {
+      lastProductIdRef.current = safeProductId;
       setActiveImageIndex(0);
-      setSelectedOption(product.options[0] || '');
+      setSelectedOption(firstOption);
       setQuantity(1);
       setDownloadedSheet(false);
       setCopied(false);
       setPdfImageSrc('');
     }
-  }, [product]);
+  }, [safeProductId, firstOption]);
 
   useEffect(() => {
-    if (!product) return;
+    if (!safeProductId) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
+    const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
-      document.body.style.overflow = '';
+      document.body.style.overflow = prevOverflow;
     };
-  }, [product, onClose]);
+  }, [safeProductId, onClose]);
 
-  if (!product) return null;
+  if (!safeProduct) return null;
 
-  const images = product.images.length > 0 ? product.images : [''];
-  const hasDiscount = isDiscountActive(product);
-  const effectivePrice = getEffectiveProductPrice(product);
+  const images = safeProduct.images.length > 0 ? safeProduct.images : [''];
+  const safeImageIndex = activeImageIndex < images.length ? activeImageIndex : 0;
+  const hasDiscount = isDiscountActive(safeProduct);
+  const effectivePrice = getEffectiveProductPrice(safeProduct);
   const discountPct = hasDiscount
-    ? calculateDiscountPercent(product.originalPrice, effectivePrice)
+    ? calculateDiscountPercent(safeProduct.originalPrice, effectivePrice)
     : 0;
   const savings = hasDiscount
-    ? calculateSavingsAmount(product.originalPrice, effectivePrice)
+    ? calculateSavingsAmount(safeProduct.originalPrice, effectivePrice)
     : 0;
+  const formattedDiscountEndDate = formatDiscountEndDateLabel(safeProduct.discountEndDate);
+  const categoryLabel = getCategoryName(
+    safeProduct.categoryId || safeProduct.category || '',
+    siteConfig.categories
+  );
 
   const whatsappUrl = buildWhatsAppOrderUrl({
-    product,
+    product: safeProduct,
     selectedOption,
     quantity,
     baseOrigin: publicOrigin,
@@ -101,14 +121,14 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
     storeSubtitle: siteConfig.storeSubtitle,
   });
 
-  const shareUrl = buildProductShareUrl(product.id, publicOrigin);
+  const shareUrl = buildProductShareUrl(safeProduct.id, publicOrigin);
 
   const handleShare = async () => {
     try {
       if (navigator.share) {
         await navigator.share({
-          title: product.name,
-          text: product.shortDescription || product.description,
+          title: safeProduct.name,
+          text: safeProduct.shortDescription || safeProduct.description,
           url: shareUrl,
         });
       } else {
@@ -133,20 +153,21 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
     const content = [
       `${siteConfig.storeName}${siteConfig.storeSubtitle ? ` | ${siteConfig.storeSubtitle}` : ''}`,
       '====================================',
-      `المنتج: ${product.name}`,
-      product.brand ? `الماركة: ${product.brand}` : '',
-      product.category ? `القسم: ${getCategoryName(product.category)}` : '',
+      `المنتج: ${safeProduct.name}`,
+      safeProduct.brand ? `الماركة: ${safeProduct.brand}` : '',
+      categoryLabel ? `القسم: ${categoryLabel}` : '',
       `السعر الحالي: ${formatPriceEgp(effectivePrice)} ج.م`,
       hasDiscount
-        ? `السعر قبل الخصم: ${formatPriceEgp(product.originalPrice)} ج.م (خصم ${discountPct}%)`
+        ? `السعر قبل الخصم: ${formatPriceEgp(safeProduct.originalPrice)} ج.م (خصم ${discountPct}%)`
         : '',
-      `حالة التوفر: ${product.inStock ? 'متوفر' : 'غير متوفر حاليًا'}`,
+      hasDiscount && formattedDiscountEndDate ? `ينتهي الخصم في: ${formattedDiscountEndDate}` : '',
+      `حالة التوفر: ${safeProduct.inStock ? 'متوفر' : 'غير متوفر حاليًا'}`,
       '',
-      product.description ? 'الوصف التفصيلي:' : '',
-      product.description || product.shortDescription,
+      safeProduct.description || safeProduct.shortDescription ? 'الوصف التفصيلي:' : '',
+      safeProduct.description || safeProduct.shortDescription,
       '',
-      product.specs.length > 0 ? 'المواصفات والمميزات:' : '',
-      ...product.specs.map((s) => `- ${s}`),
+      safeProduct.specs.length > 0 ? 'المواصفات والمميزات:' : '',
+      ...safeProduct.specs.map((s) => `- ${s}`),
       '',
       `واتساب الأعمال (${siteConfig.storeName}): ${siteConfig.whatsappUrl}`,
       siteConfig.facebookUrl ? `صفحة Facebook: ${siteConfig.facebookUrl}` : '',
@@ -158,7 +179,7 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `مواصفات_${product.name.replace(/[/\\?%*:|"<>]/g, '_')}.txt`;
+    link.download = `مواصفات_${safeProduct.name.replace(/[/\\?%*:|"<>]/g, '_')}.txt`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -169,7 +190,7 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
     if (!pdfRef.current || isGeneratingPdf) return;
     setIsGeneratingPdf(true);
     try {
-      const rawImgUrl = normalizeImageSrc(images[activeImageIndex]);
+      const rawImgUrl = normalizeImageSrc(images[safeImageIndex]);
       let base64Url = rawImgUrl;
       if (rawImgUrl && rawImgUrl.startsWith('http')) {
         try {
@@ -219,7 +240,7 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
         heightLeft -= pageHeight;
       }
 
-      const safeName = (product.name || 'product').replace(/[/\\?%*:|"<>]/g, '_');
+      const safeName = (safeProduct.name || 'product').replace(/[/\\?%*:|"<>]/g, '_');
       pdf.save(`مواصفات_${safeName}.pdf`);
 
       setDownloadedSheet(true);
@@ -237,7 +258,13 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
     }
   };
 
-  const showCategory = Boolean(product.category && product.category.trim() !== 'عام');
+  const showCategoryBadge = Boolean(
+    (safeProduct.categoryId || safeProduct.category || '').trim() || categoryLabel
+  );
+  const showSeparateShortDesc =
+    Boolean(safeProduct.shortDescription.trim()) &&
+    Boolean(safeProduct.description.trim()) &&
+    safeProduct.shortDescription.trim() !== safeProduct.description.trim();
 
   return (
     <div
@@ -253,8 +280,8 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
         {/* Top Modal Header */}
         <div className="flex items-center justify-between gap-4 border-b border-[#E2F1FC] dark:border-[#1E3F73] px-5 py-3.5 bg-[#F8FCFF] dark:bg-[#0E264A] shrink-0">
           <p className="text-xs sm:text-sm font-semibold text-[#0284C7] dark:text-[#38BDF8] truncate">
-            {product.brand || siteConfig.storeName}
-            {showCategory ? ` · ${getCategoryName(product.category)}` : ''}
+            {safeProduct.brand || siteConfig.storeName}
+            {showCategoryBadge ? ` · ${categoryLabel}` : ''}
           </p>
           <button
             type="button"
@@ -274,15 +301,15 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
               <div className="relative overflow-hidden rounded-2xl bg-[#F2FAFF] dark:bg-[#081830] border border-[#D8EEFB] dark:border-[#1E3F73]">
                 {hasDiscount && (
                   <DiscountCountdownBadge
-                    product={product}
+                    product={safeProduct}
                     variant="card"
                     className="absolute top-4 right-4 z-20 max-w-[90%]"
                   />
                 )}
 
                 <ProductImage
-                  src={images[activeImageIndex]}
-                  alt={buildProductImageAlt(product, activeImageIndex + 1)}
+                  src={images[safeImageIndex]}
+                  alt={buildProductImageAlt(safeProduct, safeImageIndex + 1)}
                   loading="eager"
                   showPedestalHalo={true}
                   containerClassName="aspect-square max-h-[420px] w-full p-3 bg-[#F2FAFF] dark:bg-[#081830]"
@@ -327,11 +354,11 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
                       key={`${imgUrl}-${idx}`}
                       type="button"
                       role="tab"
-                      aria-selected={activeImageIndex === idx}
+                      aria-selected={safeImageIndex === idx}
                       aria-label={`عرض الصورة رقم ${idx + 1}`}
                       onClick={() => setActiveImageIndex(idx)}
                       className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl border-2 p-1.5 bg-[#F2FAFF] dark:bg-[#081830] transition-colors cursor-pointer ${
-                        activeImageIndex === idx
+                        safeImageIndex === idx
                           ? 'border-[#1D4ED8] bg-white dark:bg-[#0E264A]'
                           : 'border-[#D8EEFB] dark:border-[#1E3F73] opacity-75 hover:opacity-100'
                       }`}
@@ -350,31 +377,43 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
 
             {/* Left Column (RTL): Contiguous Purchase & Specification Module */}
             <div className="lg:col-span-6 flex flex-col">
-              <div className="flex items-center gap-2 text-xs font-bold mb-2">
+              <div className="flex flex-wrap items-center gap-2 text-xs font-bold mb-2.5">
                 <span
-                  className={
-                    product.inStock
-                      ? 'text-[#0284C7] dark:text-[#38BDF8]'
-                      : 'text-amber-700 dark:text-amber-400'
-                  }
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 border ${
+                    safeProduct.inStock
+                      ? 'bg-[#F2FAFF] dark:bg-[#0E264A] border-[#CBE7FA] dark:border-[#1E3F73] text-[#0284C7] dark:text-[#38BDF8]'
+                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-400'
+                  }`}
                 >
-                  {product.inStock
+                  {safeProduct.inStock
                     ? 'متوفر الآن — جاهز للشحن والتوصيل الفوري'
                     : 'غير متوفر حاليًا — تواصل للحجز المسبق'}
                 </span>
+
+                {showCategoryBadge && (
+                  <span className="inline-flex items-center rounded-lg bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] px-2.5 py-1 text-[#0F294A] dark:text-[#E0F2FE]">
+                    القسم: {categoryLabel}
+                  </span>
+                )}
+
+                {safeProduct.brand && (
+                  <span className="inline-flex items-center rounded-lg bg-[#F8FCFF] dark:bg-[#081830] border border-[#D8EEFB] dark:border-[#1E3F73] px-2.5 py-1 text-slate-600 dark:text-slate-300">
+                    {safeProduct.brand}
+                  </span>
+                )}
               </div>
 
               <h2
                 id="product-modal-title"
                 className="text-xl sm:text-2xl font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] leading-snug mb-4"
               >
-                {product.name}
+                {safeProduct.name}
               </h2>
 
               {/* Price Showcase Block */}
               <div className="rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] p-4 mb-5">
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
-                  <div className="flex items-baseline gap-2.5">
+                  <div className="flex flex-wrap items-baseline gap-2.5">
                     <span className="font-num text-2xl sm:text-3xl font-extrabold text-[#1D4ED8] dark:text-[#38BDF8]">
                       {formatPriceEgp(effectivePrice)}
                     </span>
@@ -384,33 +423,50 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
 
                     {hasDiscount && (
                       <span className="font-num text-sm sm:text-base text-slate-400 line-through mr-1">
-                        {formatPriceEgp(product.originalPrice)} ج.م
+                        {formatPriceEgp(safeProduct.originalPrice)} ج.م
                       </span>
                     )}
                   </div>
 
                   {hasDiscount && (
-                    <span className="text-xs sm:text-sm font-bold text-[#0284C7] dark:text-[#38BDF8]">
-                      توفير <bdi className="font-num">{formatPriceEgp(savings)}</bdi> ج.م (
-                      <bdi className="font-num">{discountPct}%</bdi>)
-                    </span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {discountPct > 0 && (
+                        <span className="rounded-lg bg-[#1D4ED8] px-2.5 py-1 text-xs font-extrabold text-white">
+                          خصم <bdi className="font-num">{discountPct}%</bdi>
+                        </span>
+                      )}
+                      {savings > 0 && (
+                        <span className="text-xs sm:text-sm font-bold text-[#0284C7] dark:text-[#38BDF8]">
+                          توفير <bdi className="font-num">{formatPriceEgp(savings)}</bdi> ج.م
+                        </span>
+                      )}
+                    </div>
                   )}
                 </div>
+
+                {hasDiscount && formattedDiscountEndDate && (
+                  <p className="mt-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    ينتهي الخصم في:{' '}
+                    <bdi className="font-num font-bold text-[#0B1F3A] dark:text-[#F0F9FF]">
+                      {formattedDiscountEndDate}
+                    </bdi>
+                  </p>
+                )}
               </div>
 
               {/* Live Discount Countdown Banner */}
               {hasDiscount && (
-                <DiscountCountdownBadge product={product} variant="detail" className="mb-5" />
+                <DiscountCountdownBadge product={safeProduct} variant="detail" className="mb-5" />
               )}
 
               {/* Selectable Options / Variants */}
-              {product.options.length > 0 && (
+              {safeProduct.options.length > 0 && (
                 <div className="mb-5">
                   <span className="block text-xs sm:text-sm font-bold text-[#0B1F3A] dark:text-[#F0F9FF] mb-2">
                     اختيار الموديل / اللون:
                   </span>
                   <div className="flex flex-wrap gap-2">
-                    {product.options.map((opt) => {
+                    {safeProduct.options.map((opt) => {
                       const active = selectedOption === opt;
                       return (
                         <button
@@ -435,7 +491,7 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                 <div className="flex items-center gap-3">
                   <span className="text-xs sm:text-sm font-bold text-[#0B1F3A] dark:text-[#F0F9FF]">
-                    الكمية:
+                    الكمية المطلوبة:
                   </span>
                   <div className="inline-flex items-center rounded-xl border border-[#CBE7FA] dark:border-[#1E3F73] bg-[#F2FAFF] dark:bg-[#0E264A] p-1">
                     <button
@@ -463,7 +519,7 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => toggleFavorite(product.id)}
+                    onClick={() => toggleFavorite(safeProduct.id)}
                     aria-label={isFavorite ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}
                     className={`inline-flex min-h-[38px] items-center justify-center rounded-xl border px-3 py-1.5 text-xs font-bold transition-all cursor-pointer ${
                       isFavorite
@@ -523,25 +579,30 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
               </div>
 
               {/* Detailed Description */}
-              {(product.description || product.shortDescription) && (
+              {(safeProduct.description || safeProduct.shortDescription) && (
                 <div className="mb-5">
                   <h3 className="text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] mb-1.5">
                     الوصف التفصيلي
                   </h3>
+                  {showSeparateShortDesc && (
+                    <p className="text-sm font-semibold text-[#0F294A] dark:text-[#E0F2FE] leading-relaxed mb-2">
+                      {safeProduct.shortDescription}
+                    </p>
+                  )}
                   <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
-                    {product.description || product.shortDescription}
+                    {safeProduct.description || safeProduct.shortDescription}
                   </p>
                 </div>
               )}
 
               {/* Specifications & Features */}
-              {product.specs.length > 0 && (
+              {safeProduct.specs.length > 0 && (
                 <div className="mb-4">
                   <h3 className="text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] mb-2.5">
                     المواصفات والمميزات
                   </h3>
                   <ul className="divide-y divide-[#E8F4FD] dark:divide-[#1E3F73] rounded-2xl border border-[#D8EEFB] dark:border-[#1E3F73] bg-[#FAFDFF] dark:bg-[#081830] px-4">
-                    {product.specs.map((spec, idx) => (
+                    {safeProduct.specs.map((spec, idx) => (
                       <li
                         key={`${spec}-${idx}`}
                         className="py-2.5 text-xs sm:text-sm text-[#0F294A] dark:text-[#E0F2FE] flex items-start gap-2"
@@ -585,12 +646,12 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
               type="button"
               disabled={justAdded}
               onClick={() =>
-                triggerAdd(product, {
+                triggerAdd(safeProduct, {
                   selectedOption,
                   quantity,
                 })
               }
-              aria-label={`أضف ${product.name} إلى السلة`}
+              aria-label={`أضف ${safeProduct.name} إلى السلة`}
               className={`inline-flex min-h-[48px] flex-1 sm:flex-initial sm:min-w-[180px] items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
                 justAdded
                   ? 'bg-emerald-600 text-white border border-emerald-600 shadow-sm'
@@ -651,8 +712,8 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
           <div style={{ display: 'flex', gap: '24px', marginBottom: '24px', alignItems: 'center', backgroundColor: '#f8fafc', padding: '24px', borderRadius: '16px', border: '1px solid #e2e8f0' }}>
             <div style={{ width: '192px', height: '192px', flexShrink: 0, backgroundColor: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '8px', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
               <img
-                src={pdfImageSrc || normalizeImageSrc(images[activeImageIndex])}
-                alt={product.name}
+                src={pdfImageSrc || normalizeImageSrc(images[safeImageIndex])}
+                alt={safeProduct.name}
                 crossOrigin="anonymous"
                 referrerPolicy="no-referrer"
                 style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
@@ -660,27 +721,27 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
             </div>
             <div style={{ flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
-                {product.brand && (
+                {safeProduct.brand && (
                   <span style={{ fontSize: '12px', fontWeight: 700, color: '#1d4ed8', backgroundColor: '#eff6ff', padding: '2px 10px', borderRadius: '4px' }}>
-                    {product.brand}
+                    {safeProduct.brand}
                   </span>
                 )}
-                {showCategory && (
+                {showCategoryBadge && (
                   <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', backgroundColor: '#f1f5f9', padding: '2px 10px', borderRadius: '4px' }}>
-                    {getCategoryName(product.category)}
+                    {categoryLabel}
                   </span>
                 )}
-                <span style={{ fontSize: '12px', fontWeight: 700, padding: '2px 10px', borderRadius: '4px', backgroundColor: product.inStock ? '#d1fae5' : '#fef3c7', color: product.inStock ? '#065f46' : '#92400e' }}>
-                  {product.inStock ? 'متوفر حالياً' : 'غير متوفر'}
+                <span style={{ fontSize: '12px', fontWeight: 700, padding: '2px 10px', borderRadius: '4px', backgroundColor: safeProduct.inStock ? '#d1fae5' : '#fef3c7', color: safeProduct.inStock ? '#065f46' : '#92400e' }}>
+                  {safeProduct.inStock ? 'متوفر حالياً' : 'غير متوفر'}
                 </span>
               </div>
 
-              <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', margin: '0 0 8px 0', lineHeight: 1.4 }}>{product.name}</h2>
+              <h2 style={{ fontSize: '20px', fontWeight: 800, color: '#0f172a', margin: '0 0 8px 0', lineHeight: 1.4 }}>{safeProduct.name}</h2>
 
               <div style={{ display: 'flex', alignItems: 'baseline', gap: '12px', marginBottom: '8px', flexWrap: 'wrap' }}>
                 <span style={{ fontSize: '24px', fontWeight: 900, color: '#1d4ed8' }}>{formatPriceEgp(effectivePrice)} ج.م</span>
                 {hasDiscount && (
-                  <span style={{ fontSize: '14px', color: '#94a3b8', textDecoration: 'line-through' }}>{formatPriceEgp(product.originalPrice)} ج.م</span>
+                  <span style={{ fontSize: '14px', color: '#94a3b8', textDecoration: 'line-through' }}>{formatPriceEgp(safeProduct.originalPrice)} ج.م</span>
                 )}
                 {hasDiscount && (
                   <span style={{ fontSize: '12px', fontWeight: 700, backgroundColor: '#fee2e2', color: '#991b1b', padding: '2px 8px', borderRadius: '4px' }}>
@@ -689,30 +750,30 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
                 )}
               </div>
 
-              {product.options.length > 0 && (
+              {safeProduct.options.length > 0 && (
                 <p style={{ fontSize: '12px', color: '#475569', fontWeight: 600, margin: 0 }}>
-                  الموديل / الخيارات المتاحة: {product.options.join('، ')}
+                  الموديل / الخيارات المتاحة: {safeProduct.options.join('، ')}
                 </p>
               )}
             </div>
           </div>
 
           {/* Short & Full Description */}
-          {(product.description || product.shortDescription) && (
+          {(safeProduct.description || safeProduct.shortDescription) && (
             <div style={{ marginBottom: '24px', backgroundColor: '#ffffff', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
               <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#1e3a8a', margin: '0 0 8px 0', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>الوصف التفصيلي</h3>
               <p style={{ fontSize: '14px', color: '#334155', lineHeight: 1.6, margin: 0, whiteSpace: 'pre-line' }}>
-                {product.description || product.shortDescription}
+                {safeProduct.description || safeProduct.shortDescription}
               </p>
             </div>
           )}
 
           {/* Technical Specifications */}
-          {product.specs.length > 0 && (
+          {safeProduct.specs.length > 0 && (
             <div style={{ marginBottom: '24px', backgroundColor: '#ffffff', padding: '20px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
               <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#1e3a8a', margin: '0 0 12px 0', borderBottom: '1px solid #f1f5f9', paddingBottom: '4px' }}>المواصفات الفنية والمميزات</h3>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '8px' }}>
-                {product.specs.map((spec, idx) => (
+                {safeProduct.specs.map((spec, idx) => (
                   <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '8px', fontSize: '14px', backgroundColor: '#f8fafc', padding: '10px 12px', borderRadius: '8px', border: '1px solid #f1f5f9' }}>
                     <span style={{ fontWeight: 700, color: '#1d4ed8', minWidth: '24px' }}>{String(idx + 1).padStart(2, '0')}.</span>
                     <span style={{ color: '#1e293b' }}>{spec}</span>

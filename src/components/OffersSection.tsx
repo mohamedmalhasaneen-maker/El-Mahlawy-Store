@@ -20,12 +20,13 @@ function OfferAddToCartButton({ product }: { product: Product }) {
     <button
       type="button"
       disabled={justAdded}
-      onClick={() =>
+      onClick={(e) => {
+        e.stopPropagation();
         triggerAdd(product, {
-          selectedOption: product.options[0] || '',
+          selectedOption: product.options?.[0] || '',
           quantity: 1,
-        })
-      }
+        });
+      }}
       aria-label={`أضف ${product.name} إلى السلة`}
       className={`inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold transition-all duration-150 active:scale-[0.97] whitespace-nowrap shrink-0 cursor-pointer ${
         justAdded
@@ -103,11 +104,15 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
             return (
               <article
                 key={product.id}
-                className="flex flex-col sm:flex-row items-stretch rounded-2xl bg-white dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8]"
+                onClick={() => onViewDetails(product)}
+                className="flex flex-col sm:flex-row items-stretch rounded-2xl bg-white dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] overflow-hidden transition-transform duration-200 hover:-translate-y-0.5 hover:border-[#38BDF8] cursor-pointer"
               >
                 {/* Offer Image */}
                 <div
-                  onClick={() => onViewDetails(product)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onViewDetails(product);
+                  }}
                   role="presentation"
                   className="relative sm:w-52 shrink-0 cursor-pointer bg-[#F7FCFF] dark:bg-[#081830] border-b sm:border-b-0 sm:border-l border-[#E4F3FC] dark:border-[#1E3F73]"
                 >
@@ -118,7 +123,7 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
                   />
 
                   <ProductImage
-                    src={product.images[0]}
+                    src={product.images?.[0]}
                     alt={buildProductImageAlt(product)}
                     showPedestalHalo={true}
                     containerClassName="h-56 sm:h-full w-full p-2.5 bg-[#F7FCFF] dark:bg-[#081830]"
@@ -137,6 +142,7 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
                       <a
                         href={`/product/${encodeURIComponent(product.id)}`}
                         onClick={(e) => {
+                          e.stopPropagation();
                           if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                           e.preventDefault();
                           onViewDetails(product);
@@ -147,7 +153,7 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
                       </a>
                     </h3>
                     <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 line-clamp-2 mb-3">
-                      {product.shortDescription}
+                      {product.shortDescription || product.description}
                     </p>
 
                     <DiscountCountdownBadge product={product} variant="banner" className="mb-3" />
@@ -181,6 +187,7 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
                         href={whatsappUrl}
                         target="_blank"
                         rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
                         aria-label={`طلب العرض عبر واتساب: ${product.name}`}
                         className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-4 py-2 text-xs sm:text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
                       >
@@ -192,7 +199,10 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
 
                       <button
                         type="button"
-                        onClick={() => onViewDetails(product)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onViewDetails(product);
+                        }}
                         aria-label={`تفاصيل العرض: ${product.name}`}
                         className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#F2FAFF] dark:bg-[#081830] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] border border-[#CBE7FA] dark:border-[#1E3F73] px-3.5 py-2 text-xs sm:text-sm font-bold text-[#0F294A] dark:text-[#E0F2FE] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                       >

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Clock, Flame } from 'lucide-react';
+import { Calendar, Clock, Flame } from 'lucide-react';
 import { Product } from '../types/store';
 import {
   calculateDiscountPercent,
@@ -7,6 +7,7 @@ import {
   isDiscountActive,
   parseDiscountDateToMs,
 } from '../utils/catalogLogic';
+import { formatDiscountEndDateLabel } from '../utils/productResolution';
 
 interface DiscountCountdownBadgeProps {
   product: Product;
@@ -69,6 +70,7 @@ export function DiscountCountdownBadge({
 
   const isUrgent = remainingMs < 24 * 3600 * 1000; // Less than 24 hours
   const isSuperUrgent = remainingMs < 3600 * 1000; // Less than 1 hour
+  const formattedEndDate = formatDiscountEndDateLabel(endDateStr);
 
   const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -119,18 +121,26 @@ export function DiscountCountdownBadge({
               <Flame className="h-4 w-4 text-amber-400 animate-pulse" aria-hidden="true" />
             </span>
             <span className="text-xs sm:text-sm font-extrabold text-white">
-              🔥 خصم مفعّل <bdi className="font-num text-amber-300">{discountPct}%</bdi>
+              خصم مفعّل <bdi className="font-num text-amber-300">{discountPct}%</bdi>
             </span>
           </div>
 
-          <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#BAE6FD]">
-            <Clock className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
-            <span>
-              {isSuperUrgent
-                ? '⚡ تنبيه: ينتهي الخصم قريباً جداً!'
-                : isUrgent
-                  ? '⏳ ينتهي الخصم اليوم:'
-                  : 'ينتهي العرض خلال:'}
+          <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-[#BAE6FD]">
+            {formattedEndDate && (
+              <span className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-0.5 text-[11px] font-bold text-[#E0F2FE]">
+                <Calendar className="h-3 w-3 text-[#38BDF8]" aria-hidden="true" />
+                <span>ينتهي في: <bdi className="font-num">{formattedEndDate}</bdi></span>
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1">
+              <Clock className="h-3.5 w-3.5 text-[#38BDF8]" aria-hidden="true" />
+              <span>
+                {isSuperUrgent
+                  ? 'ينتهي قريباً جداً:'
+                  : isUrgent
+                    ? 'ينتهي اليوم:'
+                    : 'متبقي:'}
+              </span>
             </span>
           </div>
         </div>

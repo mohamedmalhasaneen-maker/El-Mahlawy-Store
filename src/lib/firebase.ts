@@ -649,6 +649,33 @@ export function subscribeToAllProductsForAdmin(
   );
 }
 
+export async function fetchCloudProductById(productId: string): Promise<Product | null> {
+  const cleanId = (productId || '').trim();
+  if (!cleanId || !SAFE_ID_REGEX.test(cleanId)) {
+    return null;
+  }
+
+  const productRef = doc(db, 'products', cleanId);
+  try {
+    let snap;
+    try {
+      snap = await getDocFromServer(productRef);
+    } catch {
+      snap = await getDoc(productRef);
+    }
+    if (!snap.exists()) {
+      return null;
+    }
+    const mapped = mapDocToProduct(snap.id, snap.data() as Record<string, unknown>);
+    if (!mapped.isPublished && !isAuthorizedDeveloperUser(auth.currentUser)) {
+      return null;
+    }
+    return mapped;
+  } catch {
+    return null;
+  }
+}
+
 function mapSnapshotToSiteConfig(raw: Record<string, unknown>): SiteConfig {
   return sanitizeSiteConfig(
     {

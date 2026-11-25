@@ -398,7 +398,10 @@ export function FeaturedSpotlightCarousel({
             >
               <button
                 type="button"
-                onClick={() => stepSlide('prev', true)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  stepSlide('prev', true);
+                }}
                 aria-label="المنتج المفضّل السابق"
                 className="inline-flex h-6 w-6 items-center justify-center rounded-lg hover:bg-[#E0F2FE] dark:hover:bg-[#163663] text-[#1D4ED8] dark:text-[#38BDF8] transition-colors cursor-pointer"
               >
@@ -409,7 +412,10 @@ export function FeaturedSpotlightCarousel({
               </span>
               <button
                 type="button"
-                onClick={() => stepSlide('next', true)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  stepSlide('next', true);
+                }}
                 aria-label="المنتج المفضّل التالي"
                 className="inline-flex h-6 w-6 items-center justify-center rounded-lg hover:bg-[#E0F2FE] dark:hover:bg-[#163663] text-[#1D4ED8] dark:text-[#38BDF8] transition-colors cursor-pointer"
               >
@@ -501,7 +507,10 @@ export function FeaturedSpotlightCarousel({
                   <button
                     type="button"
                     tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
-                    onClick={() => onSelectProduct(product)}
+                    onClick={() => {
+                      if (didSwipeRef.current) return;
+                      onSelectProduct(product);
+                    }}
                     aria-label={`استعراض ${product.name}`}
                     className="group relative block w-full text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1D4ED8] rounded-2xl"
                   >
@@ -571,7 +580,11 @@ export function FeaturedSpotlightCarousel({
                     <button
                       type="button"
                       tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
-                      onClick={() => onOrderProduct(product)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (didSwipeRef.current) return;
+                        onOrderProduct(product);
+                      }}
                       aria-label={`طلب المنتج: ${product.name}`}
                       className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-3 py-2 text-xs font-extrabold text-white transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
                     >
@@ -583,6 +596,7 @@ export function FeaturedSpotlightCarousel({
                       href={whatsappUrl}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
                       tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
                       aria-label={`طلب المنتج عبر واتساب: ${product.name}`}
                       className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-3 py-2 text-xs font-extrabold text-white transition-all whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
@@ -595,7 +609,11 @@ export function FeaturedSpotlightCarousel({
                   <button
                     type="button"
                     tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
-                    onClick={() => onSelectProduct(product)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (didSwipeRef.current) return;
+                      onSelectProduct(product);
+                    }}
                     aria-label={`عرض التفاصيل: ${product.name}`}
                     className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#F2FAFF] dark:bg-[#081830] hover:bg-[#E0F2FE] dark:hover:bg-[#153460] active:scale-[0.98] border border-[#CBE7FA] dark:border-[#1E3F73] px-3 py-2 text-xs font-extrabold text-[#0F294A] dark:text-[#E0F2FE] transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
                   >
@@ -619,7 +637,10 @@ export function FeaturedSpotlightCarousel({
             <button
               key={item.id}
               type="button"
-              onClick={() => jumpToLogicalSlide(idx)}
+              onClick={(e) => {
+                e.stopPropagation();
+                jumpToLogicalSlide(idx);
+              }}
               aria-label={`الانتقال إلى ${item.name}`}
               aria-current={idx === activeLogicalIndex ? 'true' : undefined}
               className={`h-2 rounded-full transition-all duration-200 cursor-pointer ${

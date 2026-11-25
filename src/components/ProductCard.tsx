@@ -72,7 +72,7 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
     triggerAdd(product, {
-      selectedOption: product.options[0] || '',
+      selectedOption: product.options?.[0] || '',
       quantity: 1,
     });
   };
@@ -82,13 +82,23 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
     toggleFavorite(product.id);
   };
 
+  const handleOpenCardDetails = () => {
+    onViewDetails(product);
+  };
+
   return (
-    <article className="group flex flex-col justify-between rounded-2xl bg-white dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#7DD3FC] dark:hover:border-[#38BDF8]">
+    <article
+      onClick={handleOpenCardDetails}
+      className="group flex flex-col justify-between rounded-2xl bg-white dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] transition-all duration-200 ease-out hover:-translate-y-0.5 hover:border-[#7DD3FC] dark:hover:border-[#38BDF8] cursor-pointer"
+    >
       <div>
         {/* Dedicated Light/Dark Harmonious Product Image Area */}
         <div className="relative p-3 pb-0">
           <div
-            onClick={() => onViewDetails(product)}
+            onClick={(e) => {
+              e.stopPropagation();
+              handleOpenCardDetails();
+            }}
             role="presentation"
             className="relative cursor-pointer overflow-hidden rounded-xl bg-[#F2FAFF] dark:bg-[#081830]"
           >
@@ -111,6 +121,7 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
               type="button"
               onClick={handleToggleFav}
               title="إضافة للمفضلة"
+              aria-label={isFavorite ? `إزالة ${product.name} من المفضلة` : `إضافة ${product.name} إلى المفضلة`}
               className={`absolute top-12 left-3 z-25 flex h-9 w-9 items-center justify-center rounded-xl border shadow-sm transition-all duration-200 active:scale-90 cursor-pointer ${
                 isFavorite
                   ? 'bg-rose-500 border-rose-500 text-white'
@@ -125,6 +136,7 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
               type="button"
               onClick={handleShare}
               title="مشاركة الرابط"
+              aria-label={`مشاركة رابط ${product.name}`}
               className={`absolute bottom-3 left-3 z-20 flex h-9 w-9 items-center justify-center rounded-xl border shadow-sm transition-all duration-200 active:scale-90 cursor-pointer ${
                 copied
                   ? 'bg-emerald-500 border-emerald-500 text-white'
@@ -139,7 +151,7 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
             </button>
 
             <ProductImage
-              src={product.images[0]}
+              src={product.images?.[0]}
               alt={buildProductImageAlt(product)}
               showPedestalHalo={true}
               containerClassName="aspect-square w-full p-2.5"
@@ -150,11 +162,13 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
 
         {/* Product Info */}
         <div className="px-5 pt-4 pb-3">
-          {(product.brand || product.categoryId) && (
+          {(product.brand || product.categoryId || product.category) && (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-[#0284C7] dark:text-[#38BDF8] mb-1.5">
               {product.brand && <span>{product.brand}</span>}
-              {product.brand && product.categoryId && <span aria-hidden="true">·</span>}
-              {product.categoryId && (
+              {product.brand && (product.categoryId || product.category) && (
+                <span aria-hidden="true">·</span>
+              )}
+              {(product.categoryId || product.category) && (
                 <span className="text-slate-500 dark:text-slate-400 font-normal">
                   {product.category || 'بدون قسم'}
                 </span>
@@ -166,9 +180,10 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
             <a
               href={`/product/${encodeURIComponent(product.id)}`}
               onClick={(e) => {
+                e.stopPropagation();
                 if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                 e.preventDefault();
-                onViewDetails(product);
+                handleOpenCardDetails();
               }}
               className="text-right hover:text-[#1D4ED8] dark:hover:text-[#38BDF8] transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1D4ED8] rounded"
             >
@@ -214,6 +229,7 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
             aria-label={`طلب المنتج عبر واتساب: ${product.name}`}
             className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-4 py-2.5 text-xs sm:text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
           >
@@ -243,7 +259,10 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
 
             <button
               type="button"
-              onClick={() => onViewDetails(product)}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleOpenCardDetails();
+              }}
               aria-label={`عرض التفاصيل: ${product.name}`}
               className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#F2FAFF] dark:bg-[#0B1F3A] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] border border-[#CBE7FA] dark:border-[#1E3F73] px-3 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] transition-colors cursor-pointer"
             >

@@ -1,12 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowUpDown, Layers, MessageCircle, RotateCcw, Search, Star } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  ArrowUpDown,
+  Layers,
+  Loader2,
+  MessageCircle,
+  RotateCcw,
+  Search,
+  Star,
+  WifiOff,
+  X,
+} from 'lucide-react';
 import './lib/firebase';
 import { SiteConfigContext } from './contexts/SiteConfigContext';
 import { CartProvider } from './contexts/CartContext';
 import { Product, ProductFormInput, SortOption } from './types/store';
 import {
   filterAndSortProducts,
-  findProductByShareParam,
   getDiscountedProducts,
   getFeaturedProducts,
   isStorefrontShowingFeatured,
@@ -22,6 +32,7 @@ import {
   checkUserIsCloudAdmin,
   createCloudProduct,
   deleteCloudProduct,
+  fetchCloudProductById,
   isAuthorizedDeveloperUser,
   migrateLegacySiteConfigMapsInCloud,
   onAuthStateChanged,
@@ -46,14 +57,32 @@ import { AboutUsPage } from './components/AboutUsPage';
 import { DeveloperSettingsPage } from './components/DeveloperSettingsPage';
 import { Footer } from './components/Footer';
 import { MobileStorefront } from './components/mobile/MobileStorefront';
+import { MobileProductSheet } from './components/mobile/MobileProductSheet';
+import { MobileOrderSheet } from './components/mobile/MobileOrderSheet';
 import { TechBackground } from './components/TechBackground';
 import { ValuesAndPrinciplesSection } from './components/ValuesAndPrinciplesSection';
 import { RatingInvitationPrompt } from './components/RatingInvitationPrompt';
 import { RatingFormModal } from './components/RatingFormModal';
 import { CartAndFavoritesDrawer } from './components/CartAndFavoritesDrawer';
-import { idbGetProducts, idbGetSiteConfig, idbSaveProducts, idbSaveSiteConfig } from './utils/offlineDb';
+import {
+  idbGetCartItems,
+  idbGetProductById,
+  idbGetProducts,
+  idbGetSiteConfig,
+  idbSaveProduct,
+  idbSaveProducts,
+  idbSaveSiteConfig,
+  lsGetCartItems,
+} from './utils/offlineDb';
 import { listenForRatingPromptTrigger, recordUsefulActivity } from './utils/activityTracker';
 import { useTheme } from './utils/useTheme';
+import { useIsMobile } from './hooks/useIsMobile';
+import { useNetworkStatus } from './hooks/useNetworkStatus';
+import {
+  findExactProductInList,
+  normalizeProductForDisplay,
+  resolveProductById,
+} from './utils/productResolution';
 import { smoothScrollToTop } from './utils/smoothScroll';
 import { getCategoryIcon, getCategoryIdByName, getCategoryName, getOrderedCategories } from './constants/categories';
 import {
@@ -112,6 +141,8 @@ function resolveViewFromRoute(
 
 export default function App() {
   const { isDark, toggleTheme } = useTheme();
+  const isMobile = useIsMobile();
+  const { isOnline } = useNetworkStatus();
   const [locationSnapshot, setLocationSnapshot] = useState(readWindowLocationSnapshot);
 
   const initialRoute = useMemo(() => {
@@ -134,16 +165,22 @@ export default function App() {
   const [isAuthReady, setIsAuthReady] = useState(false);
   const [isCloudAdmin, setIsCloudAdmin] = useState(false);
 
-  // Storefront search, sort & detail modal
+  // Storefront search, sort & unified product detail/order modal state
   const [searchQuery, setSearchQuery] = useState<string>(() =>
     initialRoute.kind === 'search' ? initialRoute.query : ''
   );
   const [sortBy, setSortBy] = useState<SortOption>(SortOption.NEWEST);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [mobileActiveProduct, setMobileActiveProduct] = useState<Product | null>(null);
+  const [mobileOrderProduct, setMobileOrderProduct] = useState<Product | null>(null);
   const [sharedProductId, setSharedProductId] = useState<string | null>(() =>
     initialRoute.kind === 'product' ? initialRoute.productId : null
   );
+  const [productRouteStatus, setProductRouteStatus] = useState<
+    'idle' | 'loading' | 'not_found' | 'offline_unavailable'
+  >(() => (initialRoute.kind === 'product' ? 'loading' : 'idle'));
+  const [productResolveRetryNonce, setProductResolveRetryNonce] = useState<number>(0);
+  const returnUrlRef = useRef<string>('/');
+
   const [publicOrigin, setPublicOrigin] = useState<string>(() =>
     typeof window !== 'undefined' ? window.location.origin : ''
   );
@@ -187,34 +224,67 @@ export default function App() {
     return '/';
   }, []);
 
-  const handleSelectProduct = (product: Product | null) => {
-    setSelectedProduct(product);
-    if (product) {
-      recordUsefulActivity('view_product_details', product.name);
-      updateBrowserUrl(`/product/${encodeURIComponent(product.id)}`, 'replace');
-    } else if (typeof window !== 'undefined') {
-      const snap = readWindowLocationSnapshot();
-      const currentRoute = parseStoreSeoRoute(snap.pathname, snap.search, snap.hash);
-      if (currentRoute.kind === 'product') {
-        updateBrowserUrl(getStoreFallbackPath(selectedCategoryId), 'replace');
-      }
-    }
-  };
-
-  const handleMobileActiveProductChange = useCallback(
+  const handleSelectProduct = useCallback(
     (product: Product | null) => {
-      setMobileActiveProduct(product);
       if (product) {
-        updateBrowserUrl(`/product/${encodeURIComponent(product.id)}`, 'replace');
-      } else if (typeof window !== 'undefined') {
+        const allowAdminDrafts = isAuthorizedDeveloperUser(currentUser) && isCloudAdmin;
+        const resolved =
+          findExactProductInList(products, product.id) ||
+          (adminProducts && allowAdminDrafts
+            ? findExactProductInList(adminProducts, product.id, { allowUnpublished: true })
+            : null) ||
+          normalizeProductForDisplay(product);
+
+        let alreadyOnProductRoute = false;
+        if (typeof window !== 'undefined') {
+          const snap = readWindowLocationSnapshot();
+          const curRoute = parseStoreSeoRoute(snap.pathname, snap.search, snap.hash);
+          if (curRoute.kind === 'product') {
+            alreadyOnProductRoute = true;
+          } else {
+            returnUrlRef.current = `${snap.pathname}${snap.search}${snap.hash}` || '/';
+          }
+        }
+
+        setSelectedProduct(resolved);
+        setSharedProductId(null);
+        setProductRouteStatus('idle');
+        recordUsefulActivity('view_product_details', resolved.name);
+        void idbSaveProduct(resolved).catch(() => {});
+        updateBrowserUrl(
+          `/product/${encodeURIComponent(resolved.id)}`,
+          alreadyOnProductRoute ? 'replace' : 'push'
+        );
+        return;
+      }
+
+      setSelectedProduct(null);
+      setSharedProductId(null);
+      setProductRouteStatus('idle');
+
+      if (typeof window !== 'undefined') {
         const snap = readWindowLocationSnapshot();
         const currentRoute = parseStoreSeoRoute(snap.pathname, snap.search, snap.hash);
         if (currentRoute.kind === 'product') {
-          updateBrowserUrl(getStoreFallbackPath(selectedCategoryId), 'replace');
+          const candidateReturn = returnUrlRef.current;
+          const fallback =
+            candidateReturn &&
+            parseStoreSeoRoute(candidateReturn.split('?')[0] || '/').kind !== 'product'
+              ? candidateReturn
+              : getStoreFallbackPath(selectedCategoryId);
+          updateBrowserUrl(fallback, 'replace');
         }
       }
     },
-    [getStoreFallbackPath, selectedCategoryId, updateBrowserUrl]
+    [
+      adminProducts,
+      currentUser,
+      getStoreFallbackPath,
+      isCloudAdmin,
+      products,
+      selectedCategoryId,
+      updateBrowserUrl,
+    ]
   );
 
   const handleSearchChange = (query: string) => {
@@ -256,14 +326,18 @@ export default function App() {
       if (route.kind === 'developer') {
         setActiveView('developer');
         setSelectedProduct(null);
-        setMobileActiveProduct(null);
+        setSharedProductId(null);
+        setProductRouteStatus('idle');
+        setMobileOrderProduct(null);
         return;
       }
 
       if (route.kind === 'about') {
         setActiveView('about');
         setSelectedProduct(null);
-        setMobileActiveProduct(null);
+        setSharedProductId(null);
+        setProductRouteStatus('idle');
+        setMobileOrderProduct(null);
         return;
       }
 
@@ -272,8 +346,8 @@ export default function App() {
         setSharedProductId(route.productId);
       } else {
         setSelectedProduct(null);
-        setMobileActiveProduct(null);
         setSharedProductId(null);
+        setProductRouteStatus('idle');
       }
 
       if (route.kind === 'category') {
@@ -295,7 +369,18 @@ export default function App() {
     };
   }, [updateBrowserUrl]);
 
-  const activeSeoProduct = selectedProduct || mobileActiveProduct;
+  const activeDisplayProduct = useMemo(() => {
+    if (!selectedProduct) return null;
+    const allowAdminDrafts = isAuthorizedDeveloperUser(currentUser) && isCloudAdmin;
+    return (
+      findExactProductInList(products, selectedProduct.id) ||
+      (adminProducts && allowAdminDrafts
+        ? findExactProductInList(adminProducts, selectedProduct.id, { allowUnpublished: true })
+        : null) ||
+      normalizeProductForDisplay(selectedProduct)
+    );
+  }, [selectedProduct, products, adminProducts, currentUser, isCloudAdmin]);
+
   useEffect(() => {
     if (typeof document === 'undefined') return;
     const baseRoute = parseStoreSeoRoute(
@@ -309,11 +394,11 @@ export default function App() {
       effectiveRoute = { kind: 'developer', canonicalPath: '/developer' };
     } else if (activeView === 'about') {
       effectiveRoute = { kind: 'about', canonicalPath: '/about' };
-    } else if (activeSeoProduct) {
+    } else if (activeDisplayProduct) {
       effectiveRoute = {
         kind: 'product',
-        productId: activeSeoProduct.id,
-        canonicalPath: `/product/${encodeURIComponent(activeSeoProduct.id)}`,
+        productId: activeDisplayProduct.id,
+        canonicalPath: `/product/${encodeURIComponent(activeDisplayProduct.id)}`,
       };
     } else if (baseRoute.kind === 'home' && searchQuery.trim().length > 0) {
       effectiveRoute = {
@@ -330,7 +415,7 @@ export default function App() {
       route: effectiveRoute,
       siteConfig,
       products,
-      activeProductOverride: activeSeoProduct,
+      activeProductOverride: activeDisplayProduct,
       catalogLoaded: !isLoadingProducts && isSiteConfigLoaded,
     };
 
@@ -338,7 +423,7 @@ export default function App() {
     const jsonLdGraph = buildStructuredDataGraph(seoInput);
     syncDocumentSeoHead(meta, jsonLdGraph);
   }, [
-    activeSeoProduct,
+    activeDisplayProduct,
     activeView,
     isLoadingProducts,
     isSiteConfigLoaded,
@@ -392,8 +477,9 @@ export default function App() {
       recordUsefulActivity('view_about_page');
     }
     setSelectedProduct(null);
-    setMobileActiveProduct(null);
+    setMobileOrderProduct(null);
     setSharedProductId(null);
+    setProductRouteStatus('idle');
     setActiveView(view);
     if (typeof window !== 'undefined') {
       if (view === 'about') {
@@ -440,27 +526,90 @@ export default function App() {
     navigateToView('developer');
   };
 
-  const consumeSharedProduct = useCallback(
-    (matchedProductId?: string) => {
-      setSharedProductId(null);
-      if (typeof window === 'undefined') return;
-      if (matchedProductId) {
-        updateBrowserUrl(`/product/${encodeURIComponent(matchedProductId)}`, 'replace');
-      }
-    },
-    [updateBrowserUrl]
-  );
-
   useEffect(() => {
-    if (!sharedProductId || products.length === 0) return;
-    if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-      const matched = findProductByShareParam(products, sharedProductId);
-      if (matched) {
-        setSelectedProduct(matched);
-        consumeSharedProduct(matched.id);
+    if (!sharedProductId) return;
+    let cancelled = false;
+    const targetId = sharedProductId;
+    const allowAdminDrafts = isAuthorizedDeveloperUser(currentUser) && isCloudAdmin;
+
+    const runResolution = async () => {
+      const immediate =
+        findExactProductInList(products, targetId) ||
+        (adminProducts && allowAdminDrafts
+          ? findExactProductInList(adminProducts, targetId, { allowUnpublished: true })
+          : null);
+
+      if (immediate) {
+        if (cancelled) return;
+        setSelectedProduct(immediate);
+        setProductRouteStatus('idle');
+        setSharedProductId(null);
+        recordUsefulActivity('view_product_details', immediate.name);
+        void idbSaveProduct(immediate).catch(() => {});
+        updateBrowserUrl(`/product/${encodeURIComponent(immediate.id)}`, 'replace');
+        return;
       }
-    }
-  }, [consumeSharedProduct, sharedProductId, products]);
+
+      if (!cancelled) {
+        setProductRouteStatus('loading');
+      }
+
+      let cartItems = lsGetCartItems();
+      if (cartItems.length === 0) {
+        try {
+          cartItems = await idbGetCartItems();
+        } catch {
+          cartItems = [];
+        }
+      }
+
+      const result = await resolveProductById({
+        productId: targetId,
+        liveProducts: products,
+        adminProducts,
+        cartItems,
+        isOnline,
+        allowUnpublished: allowAdminDrafts,
+        fetchFromOfflineDb: idbGetProductById,
+        fetchFromCloud: fetchCloudProductById,
+      });
+
+      if (cancelled) return;
+
+      if (result.status === 'found' && result.product) {
+        setSelectedProduct(result.product);
+        setProductRouteStatus('idle');
+        setSharedProductId(null);
+        recordUsefulActivity('view_product_details', result.product.name);
+        void idbSaveProduct(result.product).catch(() => {});
+        updateBrowserUrl(`/product/${encodeURIComponent(result.product.id)}`, 'replace');
+        return;
+      }
+
+      if (isLoadingProducts && isOnline) {
+        return;
+      }
+
+      setProductRouteStatus(
+        result.status === 'offline_unavailable' ? 'offline_unavailable' : 'not_found'
+      );
+    };
+
+    void runResolution();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    sharedProductId,
+    products,
+    adminProducts,
+    currentUser,
+    isCloudAdmin,
+    isOnline,
+    isLoadingProducts,
+    productResolveRetryNonce,
+    updateBrowserUrl,
+  ]);
 
   // Increment visitor count
   useEffect(() => {
@@ -488,9 +637,15 @@ export default function App() {
         if (cachedProducts && cachedProducts.length > 0 && products.length === 0) {
           setProducts(cachedProducts);
           setIsLoadingProducts(false);
+        } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setIsLoadingProducts(false);
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setIsLoadingProducts(false);
+        }
+      });
 
     idbGetSiteConfig()
       .then((cachedCfg) => {
@@ -515,9 +670,17 @@ export default function App() {
 
     const unsubProducts = subscribeToPublishedProducts(
       (items) => {
+        const isDeviceOffline =
+          typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (items.length === 0 && isDeviceOffline) {
+          setIsLoadingProducts(false);
+          return;
+        }
         setProducts(items);
         setIsLoadingProducts(false);
-        void idbSaveProducts(items);
+        if (items.length > 0) {
+          void idbSaveProducts(items);
+        }
       },
       (err) => {
         console.error('Error fetching published products:', err);
@@ -833,8 +996,6 @@ export default function App() {
               isDark={isDark}
               onToggleTheme={toggleTheme}
               publicOrigin={publicOrigin}
-              initialProductId={sharedProductId}
-              onConsumeInitialProduct={() => consumeSharedProduct(sharedProductId || undefined)}
               selectedCategoryId={selectedCategoryId}
               onCategoryChange={handleCategoryChange}
               hasFeaturedProducts={hasFeaturedProducts}
@@ -842,7 +1003,8 @@ export default function App() {
               featuredProducts={siteConfig.showHeroSpotlight ? featuredProducts : []}
               heroSpotlightProduct={heroSpotlightProduct}
               onOpenRatingModal={() => setIsRatingModalOpen(true)}
-              onActiveProductChange={handleMobileActiveProductChange}
+              onSelectProduct={(p) => handleSelectProduct(p)}
+              onOrderProduct={(p) => setMobileOrderProduct(normalizeProductForDisplay(p))}
               onOpenCart={() => {
                 setCartTab('cart');
                 setIsCartOpen(true);
@@ -1115,12 +1277,136 @@ export default function App() {
                 onNavigateAbout={() => navigateToView('about')}
                 onOpenRatingModal={() => setIsRatingModalOpen(true)}
               />
+            </div>
+          </div>
+        )}
 
-              <ProductDetailModal
-                product={selectedProduct}
-                onClose={() => handleSelectProduct(null)}
-                publicOrigin={publicOrigin}
-              />
+        {isMobile ? (
+          <>
+            <MobileProductSheet
+              product={activeDisplayProduct}
+              onClose={() => handleSelectProduct(null)}
+              onOrderProduct={(p) => {
+                setMobileOrderProduct(normalizeProductForDisplay(p));
+                recordUsefulActivity('start_order', p.name);
+              }}
+              publicOrigin={publicOrigin}
+            />
+            <MobileOrderSheet
+              product={mobileOrderProduct}
+              onClose={() => setMobileOrderProduct(null)}
+              publicOrigin={publicOrigin}
+            />
+          </>
+        ) : (
+          <ProductDetailModal
+            product={activeDisplayProduct}
+            onClose={() => handleSelectProduct(null)}
+            publicOrigin={publicOrigin}
+          />
+        )}
+
+        {!activeDisplayProduct && productRouteStatus !== 'idle' && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="product-route-status-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#081A33]/65 backdrop-blur-xs p-4"
+            onClick={(e) => {
+              if (e.target === e.currentTarget && productRouteStatus !== 'loading') {
+                handleSelectProduct(null);
+              }
+            }}
+          >
+            <div className="w-full max-w-md rounded-3xl bg-white dark:bg-[#081A33] border border-[#CBE7FA] dark:border-[#1E3F73] p-6 text-center shadow-2xl">
+              <div className="flex justify-end mb-2">
+                <button
+                  type="button"
+                  onClick={() => handleSelectProduct(null)}
+                  aria-label="إغلاق النافذة والعودة للمتجر"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0B1F3A] dark:text-[#F0F9FF] cursor-pointer"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+
+              {productRouteStatus === 'loading' ? (
+                <div className="py-4 space-y-3">
+                  <Loader2
+                    className="h-10 w-10 mx-auto text-[#1D4ED8] dark:text-[#38BDF8] animate-spin"
+                    aria-hidden="true"
+                  />
+                  <h2
+                    id="product-route-status-title"
+                    className="text-base sm:text-lg font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]"
+                  >
+                    جاري تحميل تفاصيل المنتج...
+                  </h2>
+                  <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300">
+                    نستعد لعرض المواصفات والصور والأسعار المحدّثة.
+                  </p>
+                </div>
+              ) : productRouteStatus === 'offline_unavailable' ? (
+                <div className="py-2 space-y-4">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 text-amber-600 dark:text-amber-400">
+                    <WifiOff className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2
+                      id="product-route-status-title"
+                      className="text-base sm:text-lg font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]"
+                    >
+                      تفاصيل المنتج غير متوفرة بدون إنترنت
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      لم يتم حفظ بيانات هذا المنتج محليًا على جهازك بعد. يرجى الاتصال بالإنترنت ثم إعادة المحاولة.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setProductResolveRetryNonce((n) => n + 1)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-4 py-2 text-xs sm:text-sm font-extrabold text-white cursor-pointer"
+                    >
+                      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                      <span>إعادة المحاولة</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectProduct(null)}
+                      className="inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] px-4 py-2 text-xs sm:text-sm font-extrabold text-[#0F294A] dark:text-[#E0F2FE] cursor-pointer"
+                    >
+                      العودة للمتجر
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="py-2 space-y-4">
+                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0284C7] dark:text-[#38BDF8]">
+                    <AlertCircle className="h-6 w-6" aria-hidden="true" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h2
+                      id="product-route-status-title"
+                      className="text-base sm:text-lg font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]"
+                    >
+                      المنتج غير متوفر حاليًا
+                    </h2>
+                    <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                      تعذّر العثور على تفاصيل هذا المنتج؛ قد يكون تم حذفه أو إيقاف نشره أو أن الرابط غير مكتمل.
+                    </p>
+                  </div>
+                  <div className="pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectProduct(null)}
+                      className="inline-flex min-h-[44px] w-full sm:w-auto items-center justify-center rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-6 py-2.5 text-xs sm:text-sm font-extrabold text-white cursor-pointer"
+                    >
+                      العودة لتصفح المنتجات
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

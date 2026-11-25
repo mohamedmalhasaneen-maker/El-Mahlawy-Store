@@ -28,7 +28,10 @@ import {
 } from '../../utils/catalogLogic';
 import { getCategoryName } from '../../constants/categories';
 import { buildProductImageAlt } from '../../utils/seo';
-import { useMobileOverlay } from '../../utils/useMobileOverlay';
+import {
+  formatDiscountEndDateLabel,
+  normalizeProductForDisplay,
+} from '../../utils/productResolution';
 import { ProductImage } from '../ProductImage';
 import { DiscountCountdownBadge } from '../DiscountCountdownBadge';
 
@@ -55,20 +58,47 @@ export function MobileProductSheet({
   const [copiedLink, setCopiedLink] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const lastProductIdRef = useRef<string | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  const isFavorite = product ? checkIsFavorite(product.id) : false;
-
-  useMobileOverlay(Boolean(product), onClose, 'mobile-product-details');
+  const safeProduct = product ? normalizeProductForDisplay(product) : null;
+  const safeProductId = safeProduct?.id ?? null;
+  const firstOption = safeProduct?.options[0] || '';
+  const isFavorite = safeProductId ? checkIsFavorite(safeProductId) : false;
 
   useEffect(() => {
-    if (product) {
+    if (!safeProductId) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCloseRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [safeProductId]);
+
+  useEffect(() => {
+    if (!safeProductId) {
+      lastProductIdRef.current = null;
+      return;
+    }
+    if (lastProductIdRef.current !== safeProductId) {
+      lastProductIdRef.current = safeProductId;
       setActiveImageIdx(0);
-      setSelectedOption(product.options[0] || '');
+      setSelectedOption(firstOption);
       setQuantity(1);
       setShareOpen(false);
       setCopiedLink(false);
     }
-  }, [product]);
+  }, [safeProductId, firstOption]);
 
   useEffect(() => {
     return () => {
@@ -78,20 +108,33 @@ export function MobileProductSheet({
     };
   }, []);
 
-  if (!product) return null;
+  if (!safeProduct) return null;
 
-  const images = product.images.length > 0 ? product.images : [''];
-  const hasDiscount = isDiscountActive(product);
-  const effectivePrice = getEffectiveProductPrice(product);
+  const images = safeProduct.images.length > 0 ? safeProduct.images : [''];
+  const safeImageIdx = activeImageIdx < images.length ? activeImageIdx : 0;
+  const hasDiscount = isDiscountActive(safeProduct);
+  const effectivePrice = getEffectiveProductPrice(safeProduct);
   const discountPct = hasDiscount
-    ? calculateDiscountPercent(product.originalPrice, effectivePrice)
+    ? calculateDiscountPercent(safeProduct.originalPrice, effectivePrice)
     : 0;
   const savings = hasDiscount
-    ? calculateSavingsAmount(product.originalPrice, effectivePrice)
+    ? calculateSavingsAmount(safeProduct.originalPrice, effectivePrice)
     : 0;
+  const formattedDiscountEndDate = formatDiscountEndDateLabel(safeProduct.discountEndDate);
+  const categoryLabel = getCategoryName(
+    safeProduct.categoryId || safeProduct.category || '',
+    siteConfig.categories
+  );
+  const showCategoryBadge = Boolean(
+    (safeProduct.categoryId || safeProduct.category || '').trim() || categoryLabel
+  );
+  const showSeparateShortDesc =
+    Boolean(safeProduct.shortDescription.trim()) &&
+    Boolean(safeProduct.description.trim()) &&
+    safeProduct.shortDescription.trim() !== safeProduct.description.trim();
 
   const shareLinks = buildProductShareLinks(
-    product,
+    safeProduct,
     publicOrigin,
     siteConfig.storeName,
     siteConfig.storeSubtitle
@@ -177,37 +220,43 @@ export function MobileProductSheet({
       role="dialog"
       aria-modal="true"
       aria-labelledby="mobile-sheet-product-title"
-      className="fixed inset-0 z-50 md:hidden flex items-end justify-center bg-[#081A33]/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 md:hidden flex items-end justify-center bg-[#081A33]/65 backdrop-blur-xs"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-sheet-up w-full max-h-[88dvh] rounded-t-3xl bg-white border-t border-[#CBE7FA] flex flex-col overflow-hidden shadow-2xl">
+      <div className="animate-sheet-up w-full max-h-[88dvh] rounded-t-3xl bg-white dark:bg-[#081A33] border-t border-[#CBE7FA] dark:border-[#1E3F73] flex flex-col overflow-hidden shadow-2xl">
         {/* Grab Handle & Top Header */}
-        <div className="shrink-0 pt-2.5 pb-2 px-4 border-b border-[#E8F4FD] bg-white">
+        <div className="shrink-0 pt-2.5 pb-2 px-4 border-b border-[#E8F4FD] dark:border-[#1E3F73] bg-white dark:bg-[#0E264A]">
           <div
             aria-hidden="true"
-            className="w-10 h-1.5 rounded-full bg-slate-300 mx-auto mb-2"
+            className="w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600 mx-auto mb-2"
           />
           <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-bold text-[#0284C7] truncate">
-              {product.brand || siteConfig.storeName}
-              {product.category ? ` · ${getCategoryName(product.category)}` : ''}
+            <p className="text-xs font-bold text-[#0284C7] dark:text-[#38BDF8] truncate">
+              {safeProduct.brand || siteConfig.storeName}
+              {showCategoryBadge ? ` · ${categoryLabel}` : ''}
               <span aria-hidden="true"> · </span>
-              <span className={product.inStock ? 'text-emerald-700' : 'text-amber-700'}>
-                {product.inStock ? 'متوفر للطلب' : 'يرجى الاستفسار عن التوفر'}
+              <span
+                className={
+                  safeProduct.inStock
+                    ? 'text-emerald-700 dark:text-emerald-400'
+                    : 'text-amber-700 dark:text-amber-400'
+                }
+              >
+                {safeProduct.inStock ? 'متوفر الآن للطلب' : 'غير متوفر حاليًا'}
               </span>
             </p>
 
             <div className="flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
-                onClick={() => toggleFavorite(product.id)}
+                onClick={() => toggleFavorite(safeProduct.id)}
                 aria-label={isFavorite ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}
                 className={`inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl border active:scale-95 transition-all cursor-pointer ${
                   isFavorite
                     ? 'bg-rose-500 border-rose-500 text-white'
-                    : 'bg-[#F2FAFF] border-[#CBE7FA] text-rose-500'
+                    : 'bg-[#F2FAFF] dark:bg-[#081830] border-[#CBE7FA] dark:border-[#1E3F73] text-rose-500'
                 }`}
               >
                 <Heart className={`h-4.5 w-4.5 ${isFavorite ? 'fill-white' : ''}`} aria-hidden="true" />
@@ -217,7 +266,7 @@ export function MobileProductSheet({
                 type="button"
                 onClick={onClose}
                 aria-label="إغلاق تفاصيل المنتج"
-                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-[#F2FAFF] border border-[#CBE7FA] text-[#0B1F3A] active:scale-95 transition-transform cursor-pointer"
+                className="inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-xl bg-[#F2FAFF] dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0B1F3A] dark:text-[#F0F9FF] active:scale-95 transition-transform cursor-pointer"
               >
                 <X className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -246,21 +295,21 @@ export function MobileProductSheet({
                   }
                 }
               }}
-              className="relative aspect-square max-h-[250px] w-full mx-auto rounded-2xl bg-[#F2FAFF] border border-[#D8EEFB] p-3 flex items-center justify-center overflow-hidden"
+              className="relative aspect-square max-h-[250px] w-full mx-auto rounded-2xl bg-[#F2FAFF] dark:bg-[#081830] border border-[#D8EEFB] dark:border-[#1E3F73] p-3 flex items-center justify-center overflow-hidden"
             >
               {hasDiscount && (
                 <DiscountCountdownBadge
-                  product={product}
+                  product={safeProduct}
                   variant="compact"
                   className="absolute top-2.5 right-2.5 z-20 max-w-[85%]"
                 />
               )}
 
               <ProductImage
-                src={images[activeImageIdx]}
-                alt={buildProductImageAlt(product, activeImageIdx + 1)}
+                src={images[safeImageIdx]}
+                alt={buildProductImageAlt(safeProduct, safeImageIdx + 1)}
                 loading="eager"
-                containerClassName="h-full w-full rounded-xl bg-[#F2FAFF]"
+                containerClassName="h-full w-full rounded-xl bg-[#F2FAFF] dark:bg-[#081830]"
                 className="max-h-[220px]"
               />
 
@@ -270,7 +319,7 @@ export function MobileProductSheet({
                     type="button"
                     onClick={goPrevImage}
                     aria-label="الصورة السابقة"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/95 border border-[#CBE7FA] text-[#0B1F3A] shadow-sm cursor-pointer"
+                    className="absolute right-2 top-1/2 -translate-y-1/2 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/95 dark:bg-[#0E264A]/95 border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0B1F3A] dark:text-[#F0F9FF] shadow-sm cursor-pointer"
                   >
                     <ChevronRight className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -278,7 +327,7 @@ export function MobileProductSheet({
                     type="button"
                     onClick={goNextImage}
                     aria-label="الصورة التالية"
-                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/95 border border-[#CBE7FA] text-[#0B1F3A] shadow-sm cursor-pointer"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 z-20 inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full bg-white/95 dark:bg-[#0E264A]/95 border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0B1F3A] dark:text-[#F0F9FF] shadow-sm cursor-pointer"
                   >
                     <ChevronLeft className="h-5 w-5" aria-hidden="true" />
                   </button>
@@ -295,15 +344,15 @@ export function MobileProductSheet({
                     onClick={() => setActiveImageIdx(idx)}
                     aria-label={`عرض الصورة رقم ${idx + 1}`}
                     className={`h-14 w-14 shrink-0 rounded-xl border-2 p-1 transition-all cursor-pointer ${
-                      idx === activeImageIdx
-                        ? 'border-[#1D4ED8] bg-white'
-                        : 'border-[#D8EEFB] bg-[#F2FAFF] opacity-75'
+                      idx === safeImageIdx
+                        ? 'border-[#1D4ED8] bg-white dark:bg-[#0E264A]'
+                        : 'border-[#D8EEFB] dark:border-[#1E3F73] bg-[#F2FAFF] dark:bg-[#081830] opacity-75'
                     }`}
                   >
                     <ProductImage
                       src={imgUrl}
                       alt=""
-                      containerClassName="h-full w-full rounded-lg"
+                      containerClassName="h-full w-full rounded-lg bg-[#F2FAFF] dark:bg-[#081830]"
                     />
                   </button>
                 ))}
@@ -311,56 +360,110 @@ export function MobileProductSheet({
             )}
           </div>
 
+          {/* Availability, Category & Brand Meta Pills */}
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+            <span
+              className={`inline-flex items-center rounded-lg px-2.5 py-1 border ${
+                safeProduct.inStock
+                  ? 'bg-[#F2FAFF] dark:bg-[#0E264A] border-[#CBE7FA] dark:border-[#1E3F73] text-[#0284C7] dark:text-[#38BDF8]'
+                  : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-400'
+              }`}
+            >
+              {safeProduct.inStock ? 'متوفر الآن للطلب' : 'غير متوفر حاليًا'}
+            </span>
+
+            {showCategoryBadge && (
+              <span className="inline-flex items-center rounded-lg bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] px-2.5 py-1 text-[#0F294A] dark:text-[#E0F2FE]">
+                القسم: {categoryLabel}
+              </span>
+            )}
+
+            {safeProduct.brand && (
+              <span className="inline-flex items-center rounded-lg bg-[#F8FCFF] dark:bg-[#081830] border border-[#D8EEFB] dark:border-[#1E3F73] px-2.5 py-1 text-slate-600 dark:text-slate-300">
+                {safeProduct.brand}
+              </span>
+            )}
+          </div>
+
           {/* Title & Pricing */}
           <div>
             <h2
               id="mobile-sheet-product-title"
-              className="text-lg font-extrabold text-[#0B1F3A] leading-snug"
+              className="text-lg font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] leading-snug"
             >
-              {product.name}
+              {safeProduct.name}
             </h2>
 
-            <div className="mt-3 rounded-2xl bg-[#F2FAFF] border border-[#D8EEFB] p-3.5 flex flex-wrap items-baseline justify-between gap-2">
-              <div className="flex items-baseline gap-1.5">
-                <span className="font-num text-2xl font-extrabold text-[#1D4ED8]">
-                  {formatPriceEgp(effectivePrice)}
-                </span>
-                <span className="text-xs font-bold text-[#0F294A]">ج.م</span>
-                {hasDiscount && (
-                  <span className="font-num text-xs font-semibold text-slate-400 line-through mr-1">
-                    {formatPriceEgp(product.originalPrice)} ج.م
+            <div className="mt-3 rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] p-3.5 space-y-1.5">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="font-num text-2xl font-extrabold text-[#1D4ED8] dark:text-[#38BDF8]">
+                    {formatPriceEgp(effectivePrice)}
                   </span>
+                  <span className="text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE]">ج.م</span>
+                  {hasDiscount && (
+                    <span className="font-num text-xs font-semibold text-slate-400 line-through mr-1">
+                      {formatPriceEgp(safeProduct.originalPrice)} ج.م
+                    </span>
+                  )}
+                </div>
+
+                {hasDiscount && (
+                  <div className="flex items-center gap-1.5">
+                    {discountPct > 0 && (
+                      <span className="rounded-md bg-[#1D4ED8] px-2 py-0.5 text-[11px] font-extrabold text-white">
+                        خصم <bdi className="font-num">{discountPct}%</bdi>
+                      </span>
+                    )}
+                    {savings > 0 && (
+                      <span className="text-xs font-extrabold text-[#0284C7] dark:text-[#38BDF8]">
+                        توفير <bdi className="font-num">{formatPriceEgp(savings)}</bdi> ج.م
+                      </span>
+                    )}
+                  </div>
                 )}
               </div>
 
-              {hasDiscount && savings > 0 && (
-                <span className="text-xs font-extrabold text-[#0284C7]">
-                  توفير <bdi className="font-num">{formatPriceEgp(savings)}</bdi> ج.م
-                </span>
+              {hasDiscount && formattedDiscountEndDate && (
+                <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                  ينتهي الخصم في:{' '}
+                  <bdi className="font-num font-bold text-[#0B1F3A] dark:text-[#F0F9FF]">
+                    {formattedDiscountEndDate}
+                  </bdi>
+                </p>
               )}
             </div>
 
             {hasDiscount && (
-              <DiscountCountdownBadge product={product} variant="detail" className="mt-3" />
+              <DiscountCountdownBadge product={safeProduct} variant="detail" className="mt-3" />
             )}
           </div>
 
           {/* Full Description */}
           <div>
-            <h3 className="text-xs font-extrabold text-[#0B1F3A] mb-1.5">تفاصيل ووصف المنتج</h3>
-            <p className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
-              {product.description || product.shortDescription || `منتج مختار بعناية من ${siteConfig.storeName}.`}
+            <h3 className="text-xs font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] mb-1.5">
+              تفاصيل ووصف المنتج
+            </h3>
+            {showSeparateShortDesc && (
+              <p className="text-xs sm:text-sm font-semibold text-[#0F294A] dark:text-[#E0F2FE] leading-relaxed mb-1.5">
+                {safeProduct.shortDescription}
+              </p>
+            )}
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">
+              {safeProduct.description ||
+                safeProduct.shortDescription ||
+                `منتج مختار بعناية من ${siteConfig.storeName}.`}
             </p>
           </div>
 
           {/* Selectable Options & Quantity */}
-          {product.options.length > 0 && (
+          {safeProduct.options.length > 0 && (
             <div>
-              <h3 className="text-xs font-extrabold text-[#0B1F3A] mb-2">
+              <h3 className="text-xs font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] mb-2">
                 اختيار الموديل / الخيار:
               </h3>
               <div className="flex flex-wrap gap-2">
-                {product.options.map((opt) => {
+                {safeProduct.options.map((opt) => {
                   const active = selectedOption === opt;
                   return (
                     <button
@@ -370,7 +473,7 @@ export function MobileProductSheet({
                       className={`min-h-[38px] rounded-xl px-3 py-1.5 text-xs font-bold border transition-colors cursor-pointer ${
                         active
                           ? 'bg-[#1D4ED8] text-white border-[#1D4ED8]'
-                          : 'bg-[#F2FAFF] text-[#0F294A] border-[#CBE7FA]'
+                          : 'bg-[#F2FAFF] dark:bg-[#0E264A] text-[#0F294A] dark:text-[#E0F2FE] border-[#CBE7FA] dark:border-[#1E3F73]'
                       }`}
                     >
                       {opt}
@@ -382,25 +485,27 @@ export function MobileProductSheet({
           )}
 
           {/* Quantity Stepper */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#F8FCFF] border border-[#D8EEFB] px-3.5 py-2.5">
-            <span className="text-xs font-extrabold text-[#0B1F3A]">الكمية:</span>
-            <div className="inline-flex items-center rounded-xl bg-white border border-[#CBE7FA] p-0.5">
+          <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#F8FCFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] px-3.5 py-2.5">
+            <span className="text-xs font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
+              الكمية المطلوبة:
+            </span>
+            <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-0.5">
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.max(1, q - 1))}
                 aria-label="تقليل الكمية"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] active:bg-[#F2FAFF] cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] dark:text-[#F0F9FF] active:bg-[#F2FAFF] dark:active:bg-[#153460] cursor-pointer"
               >
                 <Minus className="h-4 w-4" aria-hidden="true" />
               </button>
-              <span className="font-num min-w-[30px] text-center text-sm font-extrabold text-[#0B1F3A]">
+              <span className="font-num min-w-[30px] text-center text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
                 {quantity}
               </span>
               <button
                 type="button"
                 onClick={() => setQuantity((q) => Math.min(20, q + 1))}
                 aria-label="زيادة الكمية"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] active:bg-[#F2FAFF] cursor-pointer"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] dark:text-[#F0F9FF] active:bg-[#F2FAFF] dark:active:bg-[#153460] cursor-pointer"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -408,19 +513,19 @@ export function MobileProductSheet({
           </div>
 
           {/* Technical Specifications */}
-          {product.specs.length > 0 && (
+          {safeProduct.specs.length > 0 && (
             <div>
-              <h3 className="text-xs font-extrabold text-[#0B1F3A] mb-2">
+              <h3 className="text-xs font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] mb-2">
                 المواصفات والتفاصيل الفنية
               </h3>
-              <ul className="space-y-1.5 rounded-2xl bg-[#F8FCFF] border border-[#E4F2FC] p-3">
-                {product.specs.map((spec, idx) => (
+              <ul className="space-y-1.5 rounded-2xl bg-[#F8FCFF] dark:bg-[#081830] border border-[#E4F2FC] dark:border-[#1E3F73] p-3">
+                {safeProduct.specs.map((spec, idx) => (
                   <li
                     key={`${spec}-${idx}`}
-                    className="flex items-start gap-2 text-xs text-slate-700 leading-relaxed"
+                    className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200 leading-relaxed"
                   >
                     <Check
-                      className="h-4 w-4 text-[#0284C7] shrink-0 mt-0.5"
+                      className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0 mt-0.5"
                       aria-hidden="true"
                     />
                     <span>{spec}</span>
@@ -432,22 +537,22 @@ export function MobileProductSheet({
         </div>
 
         {/* Sticky Safe-Area Action Bar + Expandable Social Share Tray */}
-        <div className="shrink-0 border-t border-[#D8EEFB] bg-white px-3.5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-2.5">
+        <div className="shrink-0 border-t border-[#D8EEFB] dark:border-[#1E3F73] bg-white dark:bg-[#081A33] px-3.5 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] space-y-2.5">
           {shareOpen && (
             <div
               role="region"
               aria-label="خيارات مشاركة المنتج عبر التواصل الاجتماعي"
-              className="rounded-2xl bg-[#F2FAFF] border border-[#CBE7FA] p-3 space-y-2.5"
+              className="rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] p-3 space-y-2.5"
             >
               <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-extrabold text-[#0B1F3A] truncate">
+                <p className="text-xs font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF] truncate">
                   إرسال رابط المنتج عبر تطبيقات التواصل
                 </p>
                 <button
                   type="button"
                   onClick={() => setShareOpen(false)}
                   aria-label="إغلاق خيارات المشاركة"
-                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:text-[#0B1F3A] cursor-pointer"
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-[#0B1F3A] dark:hover:text-[#F0F9FF] cursor-pointer"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>
@@ -458,9 +563,9 @@ export function MobileProductSheet({
                   href={shareLinks.whatsappShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white border border-[#CBE7FA] px-2.5 py-2 text-xs font-bold text-[#0F294A] active:scale-[0.98] transition-transform whitespace-nowrap"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] px-2.5 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] active:scale-[0.98] transition-transform whitespace-nowrap"
                 >
-                  <MessageCircle className="h-4 w-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+                  <MessageCircle className="h-4 w-4 text-[#1D4ED8] dark:text-[#38BDF8] shrink-0" aria-hidden="true" />
                   <span>مشاركة <bdi>WhatsApp</bdi></span>
                 </a>
 
@@ -468,9 +573,9 @@ export function MobileProductSheet({
                   href={shareLinks.facebookShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white border border-[#CBE7FA] px-2.5 py-2 text-xs font-bold text-[#0F294A] active:scale-[0.98] transition-transform whitespace-nowrap"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] px-2.5 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] active:scale-[0.98] transition-transform whitespace-nowrap"
                 >
-                  <ExternalLink className="h-4 w-4 text-[#0284C7] shrink-0" aria-hidden="true" />
+                  <ExternalLink className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" aria-hidden="true" />
                   <span>مشاركة <bdi>Facebook</bdi></span>
                 </a>
 
@@ -478,9 +583,9 @@ export function MobileProductSheet({
                   href={shareLinks.telegramShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white border border-[#CBE7FA] px-2.5 py-2 text-xs font-bold text-[#0F294A] active:scale-[0.98] transition-transform whitespace-nowrap"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] px-2.5 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] active:scale-[0.98] transition-transform whitespace-nowrap"
                 >
-                  <Send className="h-4 w-4 text-[#0284C7] shrink-0" aria-hidden="true" />
+                  <Send className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" aria-hidden="true" />
                   <span>مشاركة <bdi>Telegram</bdi></span>
                 </a>
 
@@ -488,9 +593,9 @@ export function MobileProductSheet({
                   href={shareLinks.xShareUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white border border-[#CBE7FA] px-2.5 py-2 text-xs font-bold text-[#0F294A] active:scale-[0.98] transition-transform whitespace-nowrap"
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] px-2.5 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] active:scale-[0.98] transition-transform whitespace-nowrap"
                 >
-                  <ExternalLink className="h-4 w-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+                  <ExternalLink className="h-4 w-4 text-[#1D4ED8] dark:text-[#38BDF8] shrink-0" aria-hidden="true" />
                   <span>منصة <bdi>X</bdi></span>
                 </a>
               </div>
@@ -500,8 +605,8 @@ export function MobileProductSheet({
                 onClick={() => void handleCopyProductLink()}
                 className={`inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-extrabold transition-colors whitespace-nowrap cursor-pointer ${
                   copiedLink
-                    ? 'bg-[#0B2354] text-white'
-                    : 'bg-white border border-[#CBE7FA] text-[#1D4ED8]'
+                    ? 'bg-[#0B2354] dark:bg-[#1D4ED8] text-white'
+                    : 'bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#1D4ED8] dark:text-[#38BDF8]'
                 }`}
               >
                 {copiedLink ? (
@@ -524,22 +629,22 @@ export function MobileProductSheet({
               type="button"
               disabled={justAdded}
               onClick={() =>
-                triggerAdd(product, {
+                triggerAdd(safeProduct, {
                   selectedOption,
                   quantity,
                 })
               }
-              aria-label={`أضف ${product.name} إلى السلة`}
+              aria-label={`أضف ${safeProduct.name} إلى السلة`}
               className={`inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 py-3 text-xs min-[380px]:text-sm font-extrabold transition-all duration-150 active:scale-[0.98] whitespace-nowrap cursor-pointer ${
                 justAdded
                   ? 'bg-emerald-600 text-white border border-emerald-600'
-                  : 'bg-[#F2FAFF] border border-[#CBE7FA] text-[#0F294A] hover:bg-[#E2F3FE]'
+                  : 'bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE] hover:bg-[#E2F3FE] dark:hover:bg-[#153460]'
               }`}
             >
               {justAdded ? (
                 <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
               ) : (
-                <ShoppingCart className="h-4 w-4 shrink-0 text-[#0284C7]" aria-hidden="true" />
+                <ShoppingCart className="h-4 w-4 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
               )}
               <span>{justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}</span>
             </button>
@@ -547,9 +652,9 @@ export function MobileProductSheet({
             <button
               type="button"
               onClick={() => {
-                const target = product;
+                const target = safeProduct;
                 onClose();
-                setTimeout(() => onOrderProduct(target), 20);
+                onOrderProduct(target);
               }}
               className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-2.5 py-3 text-xs min-[380px]:text-sm font-extrabold text-white transition-all whitespace-nowrap cursor-pointer"
             >
@@ -564,11 +669,11 @@ export function MobileProductSheet({
               aria-label="مشاركة المنتج"
               className={`inline-flex min-h-[48px] min-w-[48px] shrink-0 items-center justify-center rounded-xl border px-3 py-3 text-xs font-extrabold transition-all whitespace-nowrap cursor-pointer active:scale-[0.98] ${
                 shareOpen
-                  ? 'bg-[#E0F2FE] border-[#0284C7] text-[#0B2354]'
-                  : 'bg-[#F2FAFF] border-[#CBE7FA] text-[#0F294A] hover:bg-[#E2F3FE]'
+                  ? 'bg-[#E0F2FE] dark:bg-[#163663] border-[#0284C7] text-[#0B2354] dark:text-[#F0F9FF]'
+                  : 'bg-[#F2FAFF] dark:bg-[#0E264A] border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE] hover:bg-[#E2F3FE] dark:hover:bg-[#153460]'
               }`}
             >
-              <Share2 className="h-4 w-4 text-[#1D4ED8] shrink-0" aria-hidden="true" />
+              <Share2 className="h-4 w-4 text-[#1D4ED8] dark:text-[#38BDF8] shrink-0" aria-hidden="true" />
             </button>
           </div>
         </div>
