@@ -19,6 +19,7 @@ import { useSiteConfig } from '../contexts/SiteConfigContext';
 import { useAddToCartButton, useCart } from '../contexts/CartContext';
 import { Product } from '../types/store';
 import {
+  OUT_OF_STOCK_LABEL,
   buildProductShareUrl,
   buildWhatsAppOrderUrl,
   calculateDiscountPercent,
@@ -26,6 +27,7 @@ import {
   formatPriceEgp,
   getEffectiveProductPrice,
   isDiscountActive,
+  isProductAvailable,
   normalizeImageSrc,
   roundCurrency,
 } from '../utils/catalogLogic';
@@ -95,6 +97,7 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
 
   if (!safeProduct) return null;
 
+  const isAvailable = isProductAvailable(safeProduct);
   const images = safeProduct.images.length > 0 ? safeProduct.images : [''];
   const safeImageIndex = activeImageIndex < images.length ? activeImageIndex : 0;
   const hasDiscount = isDiscountActive(safeProduct);
@@ -111,15 +114,17 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
     siteConfig.categories
   );
 
-  const whatsappUrl = buildWhatsAppOrderUrl({
-    product: safeProduct,
-    selectedOption,
-    quantity,
-    baseOrigin: publicOrigin,
-    whatsappNumber: siteConfig.primaryWhatsApp,
-    storeName: siteConfig.storeName,
-    storeSubtitle: siteConfig.storeSubtitle,
-  });
+  const whatsappUrl = isAvailable
+    ? buildWhatsAppOrderUrl({
+        product: safeProduct,
+        selectedOption,
+        quantity,
+        baseOrigin: publicOrigin,
+        whatsappNumber: siteConfig.primaryWhatsApp,
+        storeName: siteConfig.storeName,
+        storeSubtitle: siteConfig.storeSubtitle,
+      })
+    : '';
 
   const shareUrl = buildProductShareUrl(safeProduct.id, publicOrigin);
 
@@ -380,14 +385,14 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
               <div className="flex flex-wrap items-center gap-2 text-xs font-bold mb-2.5">
                 <span
                   className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 border ${
-                    safeProduct.inStock
+                    isAvailable
                       ? 'bg-[#F2FAFF] dark:bg-[#0E264A] border-[#CBE7FA] dark:border-[#1E3F73] text-[#0284C7] dark:text-[#38BDF8]'
-                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-400'
+                      : 'bg-red-50 dark:bg-red-950/35 border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 font-extrabold'
                   }`}
                 >
-                  {safeProduct.inStock
+                  {isAvailable
                     ? 'متوفر الآن — جاهز للشحن والتوصيل الفوري'
-                    : 'غير متوفر حاليًا — تواصل للحجز المسبق'}
+                    : OUT_OF_STOCK_LABEL}
                 </span>
 
                 {showCategoryBadge && (
@@ -489,32 +494,38 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
 
               {/* Quantity & Actions Row */}
               <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
-                <div className="flex items-center gap-3">
-                  <span className="text-xs sm:text-sm font-bold text-[#0B1F3A] dark:text-[#F0F9FF]">
-                    الكمية المطلوبة:
-                  </span>
-                  <div className="inline-flex items-center rounded-xl border border-[#CBE7FA] dark:border-[#1E3F73] bg-[#F2FAFF] dark:bg-[#0E264A] p-1">
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                      aria-label="تقليل الكمية"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-white dark:bg-[#081830] text-[#0B1F3A] dark:text-[#F0F9FF] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] cursor-pointer"
-                    >
-                      <Minus className="h-4 w-4" aria-hidden="true" />
-                    </button>
-                    <span className="font-num min-w-[2.25rem] text-center text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
-                      {quantity}
+                {isAvailable ? (
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs sm:text-sm font-bold text-[#0B1F3A] dark:text-[#F0F9FF]">
+                      الكمية المطلوبة:
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setQuantity((q) => Math.min(20, q + 1))}
-                      aria-label="زيادة الكمية"
-                      className="flex h-8 w-8 items-center justify-center rounded-lg bg-white dark:bg-[#081830] text-[#0B1F3A] dark:text-[#F0F9FF] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] cursor-pointer"
-                    >
-                      <Plus className="h-4 w-4" aria-hidden="true" />
-                    </button>
+                    <div className="inline-flex items-center rounded-xl border border-[#CBE7FA] dark:border-[#1E3F73] bg-[#F2FAFF] dark:bg-[#0E264A] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                        aria-label="تقليل الكمية"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-white dark:bg-[#081830] text-[#0B1F3A] dark:text-[#F0F9FF] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] cursor-pointer"
+                      >
+                        <Minus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                      <span className="font-num min-w-[2.25rem] text-center text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
+                        {quantity}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setQuantity((q) => Math.min(20, q + 1))}
+                        aria-label="زيادة الكمية"
+                        className="flex h-8 w-8 items-center justify-center rounded-lg bg-white dark:bg-[#081830] text-[#0B1F3A] dark:text-[#F0F9FF] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] cursor-pointer"
+                      >
+                        <Plus className="h-4 w-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <span className="text-sm font-extrabold text-red-600 dark:text-red-400">
+                    {OUT_OF_STOCK_LABEL}
+                  </span>
+                )}
 
                 <div className="flex items-center gap-2">
                   <button
@@ -632,50 +643,62 @@ export function ProductDetailModal({ product, onClose, publicOrigin }: ProductDe
 
         {/* Sticky Non-Overlapping Footer CTA Bar */}
         <div className="border-t border-[#D8EEFB] dark:border-[#1E3F73] bg-white dark:bg-[#081A33] px-5 py-3.5 sm:px-7 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 shrink-0">
-          <div className="hidden sm:block shrink-0">
-            <span className="text-xs text-slate-500 dark:text-slate-400 block">
-              الإجمالي التقديري للطلب
-            </span>
-            <span className="font-num text-lg font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
-              {formatPriceEgp(roundCurrency(effectivePrice * quantity))} ج.م
-            </span>
-          </div>
+          {isAvailable ? (
+            <>
+              <div className="hidden sm:block shrink-0">
+                <span className="text-xs text-slate-500 dark:text-slate-400 block">
+                  الإجمالي التقديري للطلب
+                </span>
+                <span className="font-num text-lg font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
+                  {formatPriceEgp(roundCurrency(effectivePrice * quantity))} ج.م
+                </span>
+              </div>
 
-          <div className="flex flex-1 items-center gap-2.5 sm:justify-end">
-            <button
-              type="button"
-              disabled={justAdded}
-              onClick={() =>
-                triggerAdd(safeProduct, {
-                  selectedOption,
-                  quantity,
-                })
-              }
-              aria-label={`أضف ${safeProduct.name} إلى السلة`}
-              className={`inline-flex min-h-[48px] flex-1 sm:flex-initial sm:min-w-[180px] items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
-                justAdded
-                  ? 'bg-emerald-600 text-white border border-emerald-600 shadow-sm'
-                  : 'bg-[#F2FAFF] dark:bg-[#0E264A] hover:bg-[#E2F3FE] dark:hover:bg-[#163868] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE]'
-              }`}
-            >
-              {justAdded ? (
-                <Check className="h-5 w-5 shrink-0" aria-hidden="true" />
-              ) : (
-                <ShoppingCart className="h-5 w-5 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
-              )}
-              <span>{justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}</span>
-            </button>
+              <div className="flex flex-1 items-center gap-2.5 sm:justify-end">
+                <button
+                  type="button"
+                  disabled={justAdded}
+                  onClick={() =>
+                    triggerAdd(safeProduct, {
+                      selectedOption,
+                      quantity,
+                    })
+                  }
+                  aria-label={`أضف ${safeProduct.name} إلى السلة`}
+                  className={`inline-flex min-h-[48px] flex-1 sm:flex-initial sm:min-w-[180px] items-center justify-center gap-2 rounded-xl px-5 py-3 text-sm font-extrabold transition-all duration-150 active:scale-[0.98] whitespace-nowrap shrink-0 cursor-pointer ${
+                    justAdded
+                      ? 'bg-emerald-600 text-white border border-emerald-600 shadow-sm'
+                      : 'bg-[#F2FAFF] dark:bg-[#0E264A] hover:bg-[#E2F3FE] dark:hover:bg-[#163868] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE]'
+                  }`}
+                >
+                  {justAdded ? (
+                    <Check className="h-5 w-5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ShoppingCart className="h-5 w-5 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
+                  )}
+                  <span>{justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}</span>
+                </button>
 
-            <a
-              href={whatsappUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex min-h-[48px] flex-1 sm:max-w-xs items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-5 py-3 text-sm sm:text-base font-extrabold text-white shadow-sm transition-colors whitespace-nowrap shrink-0"
-            >
-              <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span>اطلب الآن عبر واتساب</span>
-            </a>
-          </div>
+                {whatsappUrl && (
+                  <a
+                    href={whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[48px] flex-1 sm:max-w-xs items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-5 py-3 text-sm sm:text-base font-extrabold text-white shadow-sm transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <MessageCircle className="h-5 w-5 shrink-0" aria-hidden="true" />
+                    <span>اطلب الآن عبر واتساب</span>
+                  </a>
+                )}
+              </div>
+            </>
+          ) : (
+            <div className="flex min-h-[48px] w-full items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-5 py-3 text-center">
+              <span className="text-sm sm:text-base font-extrabold text-red-600 dark:text-red-400">
+                {OUT_OF_STOCK_LABEL}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Hidden PDF Container for html2canvas */}

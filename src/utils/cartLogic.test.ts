@@ -4,6 +4,7 @@ import { Product } from '../types/store';
 import {
   buildCartKey,
   buildCartWhatsAppOrderUrl,
+  getCartAvailabilitySummary,
   getCartTotals,
   normalizeCartItems,
   reconcileCartWithLiveProducts,
@@ -11,6 +12,11 @@ import {
   setCartItemQuantity,
   upsertCartItem,
 } from './cartLogic';
+import {
+  buildWhatsAppOrderUrl,
+  isProductAvailable,
+  OUT_OF_STOCK_LABEL,
+} from './catalogLogic';
 
 function makeProduct(overrides: Partial<Product> = {}): Product {
   return {
@@ -47,11 +53,13 @@ test('upsertCartItem increments quantity for same product and option without cre
 
   const step1 = upsertCartItem([], p1, { selectedOption: 'أبيض', quantity: 1, now: 1000 });
   assert.equal(step1.nextItems.length, 1);
+  assert.ok(step1.updatedItem);
   assert.equal(step1.updatedItem.quantity, 1);
   assert.equal(step1.wasExisting, false);
 
   const step2 = upsertCartItem(step1.nextItems, p1, { selectedOption: 'أبيض', quantity: 2, now: 2000 });
   assert.equal(step2.nextItems.length, 1);
+  assert.ok(step2.updatedItem);
   assert.equal(step2.updatedItem.quantity, 3);
   assert.equal(step2.wasExisting, true);
 });
@@ -192,4 +200,127 @@ test('buildCartWhatsAppOrderUrl generates valid wa.me link with itemized total',
   assert.ok(decoded.includes('كاميرا مراقبة 5MP'));
   assert.ok(decoded.includes('أسود'));
   assert.ok(decoded.includes('1,500 ج.م'));
+});
+
+test('isProductAvailable handles legacy undefined/null and explicit out-of-stock values', () => {
+  assert.equal(OUT_OF_STOCK_LABEL, 'غير متوفر حاليًا');
+  assert.equal(isProductAvailable({ inStock: true }), true);
+  assert.equal(isProductAvailable({ inStock: undefined }), true);
+  assert.equal(isProductAvailable({ inStock: null }), true);
+  assert.equal(isProductAvailable({}), true);
+
+  assert.equal(isProductAvailable({ inStock: false }), false);
+  assert.equal(isProductAvailable({ inStock: 0 }), false);
+  assert.equal(isProductAvailable({ inStock: 'false' }), false);
+  assert.equal(isProductAvailable({ inStock: '0' }), false);
+  assert.equal(isProductAvailable({ inStock: 'no' }), false);
+  assert.equal(isProductAvailable({ inStock: 'out_of_stock' }), false);
+  assert.equal(isProductAvailable({ inStock: 'unavailable' }), false);
+  assert.equal(isProductAvailable(null), false);
+  assert.equal(isProductAvailable(undefined), false);
+});
+
+test('out-of-stock products are blocked from cart additions and single-product WhatsApp orders', () => {
+  const outProduct = makeProduct({ inStock: false });
+  const res = upsertCartItem([], outProduct, { selectedOption: 'أبيض', quantity: 1 });
+  assert.equal(res.nextItems.length, 0);
+  assert.equal(res.updatedItem, null);
+  assert.equal(res.wasExisting, false);
+
+  const singleUrl = buildWhatsAppOrderUrl({
+    product: outProduct,
+    selectedOption: 'أبيض',
+    quantity: 1,
+    storeName: 'المحلاوي ستور',
+    whatsappNumber: '201210141187',
+  });
+  assert.equal(singleUrl, '');
+});
+
+test('cart preserves out-of-stock items, blocks checkout, and restores seamlessly when back in stock', () => {
+  const availableCam = makeProduct({
+    id: 'cam-1',
+    name: 'كاميرا مراقبة 5MP',
+    price: 1000,
+    originalPrice: 1000,
+    discountEnabled: false,
+    inStock: true,
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+  const router = makeProduct({
+    id: 'router-1',
+    name: 'راوتر 4G',
+    price: 1500,
+    originalPrice: 1500,
+    discountEnabled: false,
+    inStock: true,
+    options: [],
+    updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+
+  let items = upsertCartItem([], availableCam, { selectedOption: 'أبيض', quantity: 1 }).nextItems;
+  items = upsertCartItem(items, router, { quantity: 1 }).nextItems;
+
+  // Live catalog marks cam-1 out of stock
+  const liveOutOfStockCam = makeProduct({
+    ...availableCam,
+    inStock: false,
+    updatedAt: '2026-02-01T00:00:00.000Z',
+  });
+  const reconciledOut = reconcileCartWithLiveProducts(items, [liveOutOfStockCam, router]);
+  assert.equal(reconciledOut.changed, true);
+  // Must NOT auto-delete from cart
+  assert.equal(reconciledOut.nextItems.length, 2);
+
+  const summary = getCartAvailabilitySummary(reconciledOut.nextItems, [liveOutOfStockCam, router]);
+  assert.equal(summary.hasUnavailableItems, true);
+  assert.equal(summary.canCheckout, false);
+  assert.equal(summary.unavailableItems.length, 1);
+  assert.equal(summary.unavailableItems[0].productId, 'cam-1');
+  assert.equal(summary.availableItems.length, 1);
+  assert.equal(summary.availableItems[0].productId, 'router-1');
+
+  // Strict checkout blocked while unavailable item remains in cart
+  const blockedCheckoutUrl = buildCartWhatsAppOrderUrl({
+    items: reconciledOut.nextItems,
+    liveProducts: [liveOutOfStockCam, router],
+    storeName: 'المحلاوي ستور',
+    primaryWhatsApp: '201210141187',
+  });
+  assert.equal(blockedCheckoutUrl, '');
+
+  // Even with allowPartialCheckout, unavailable item is never included in message
+  const partialUrl = buildCartWhatsAppOrderUrl({
+    items: reconciledOut.nextItems,
+    liveProducts: [liveOutOfStockCam, router],
+    allowPartialCheckout: true,
+    storeName: 'المحلاوي ستور',
+    primaryWhatsApp: '201210141187',
+  });
+  assert.ok(partialUrl.startsWith('https://wa.me/201210141187?text='));
+  const decodedPartial = decodeURIComponent(partialUrl.split('?text=')[1]);
+  assert.ok(!decodedPartial.includes('كاميرا مراقبة 5MP'));
+  assert.ok(decodedPartial.includes('راوتر 4G'));
+
+  // Restored when admin turns product back to inStock: true
+  const liveRestoredCam = makeProduct({
+    ...availableCam,
+    inStock: true,
+    updatedAt: '2026-03-01T00:00:00.000Z',
+  });
+  const reconciledRestored = reconcileCartWithLiveProducts(reconciledOut.nextItems, [liveRestoredCam, router]);
+  const restoredSummary = getCartAvailabilitySummary(reconciledRestored.nextItems, [liveRestoredCam, router]);
+  assert.equal(restoredSummary.hasUnavailableItems, false);
+  assert.equal(restoredSummary.canCheckout, true);
+
+  const restoredCheckoutUrl = buildCartWhatsAppOrderUrl({
+    items: reconciledRestored.nextItems,
+    liveProducts: [liveRestoredCam, router],
+    storeName: 'المحلاوي ستور',
+    primaryWhatsApp: '201210141187',
+  });
+  assert.ok(restoredCheckoutUrl.startsWith('https://wa.me/201210141187?text='));
+  const decodedRestored = decodeURIComponent(restoredCheckoutUrl.split('?text=')[1]);
+  assert.ok(decodedRestored.includes('كاميرا مراقبة 5MP'));
+  assert.ok(decodedRestored.includes('راوتر 4G'));
 });

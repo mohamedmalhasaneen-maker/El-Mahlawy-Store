@@ -3,12 +3,14 @@ import { useSiteConfig } from '../contexts/SiteConfigContext';
 import { useAddToCartButton } from '../contexts/CartContext';
 import { Product } from '../types/store';
 import {
+  OUT_OF_STOCK_LABEL,
   buildWhatsAppOrderUrl,
   calculateDiscountPercent,
   calculateSavingsAmount,
   formatPriceEgp,
   getDiscountedProducts,
   getEffectiveProductPrice,
+  isProductAvailable,
 } from '../utils/catalogLogic';
 import { buildProductImageAlt } from '../utils/seo';
 import { ProductImage } from './ProductImage';
@@ -88,18 +90,21 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
         {/* Discounted Products Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 lg:gap-6">
           {discountedProducts.map((product) => {
+            const isAvailable = isProductAvailable(product);
             const effectivePrice = getEffectiveProductPrice(product);
             const discountPct = calculateDiscountPercent(product.originalPrice, effectivePrice);
             const savings = calculateSavingsAmount(product.originalPrice, effectivePrice);
-            const whatsappUrl = buildWhatsAppOrderUrl({
-              product,
-              selectedOption: product.options[0],
-              quantity: 1,
-              baseOrigin: publicOrigin,
-              whatsappNumber: siteConfig.primaryWhatsApp,
-              storeName: siteConfig.storeName,
-              storeSubtitle: siteConfig.storeSubtitle,
-            });
+            const whatsappUrl = isAvailable
+              ? buildWhatsAppOrderUrl({
+                  product,
+                  selectedOption: product.options[0],
+                  quantity: 1,
+                  baseOrigin: publicOrigin,
+                  whatsappNumber: siteConfig.primaryWhatsApp,
+                  storeName: siteConfig.storeName,
+                  storeSubtitle: siteConfig.storeSubtitle,
+                })
+              : '';
 
             return (
               <article
@@ -183,19 +188,31 @@ export function OffersSection({ products, onViewDetails, publicOrigin }: OffersS
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <a
-                        href={whatsappUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        aria-label={`طلب العرض عبر واتساب: ${product.name}`}
-                        className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-4 py-2 text-xs sm:text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span>طلب العرض</span>
-                      </a>
+                      {isAvailable ? (
+                        <>
+                          {whatsappUrl && (
+                            <a
+                              href={whatsappUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`طلب العرض عبر واتساب: ${product.name}`}
+                              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-4 py-2 text-xs sm:text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+                            >
+                              <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                              <span>طلب العرض</span>
+                            </a>
+                          )}
 
-                      <OfferAddToCartButton product={product} />
+                          <OfferAddToCartButton product={product} />
+                        </>
+                      ) : (
+                        <div className="inline-flex min-h-[42px] flex-1 items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-3.5 py-2 text-center">
+                          <span className="text-xs sm:text-sm font-extrabold text-red-600 dark:text-red-400">
+                            {OUT_OF_STOCK_LABEL}
+                          </span>
+                        </div>
+                      )}
 
                       <button
                         type="button"

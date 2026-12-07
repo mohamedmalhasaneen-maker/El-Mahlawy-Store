@@ -19,12 +19,14 @@ import { useSiteConfig } from '../../contexts/SiteConfigContext';
 import { useAddToCartButton, useCart } from '../../contexts/CartContext';
 import { Product } from '../../types/store';
 import {
+  OUT_OF_STOCK_LABEL,
   buildProductShareLinks,
   calculateDiscountPercent,
   calculateSavingsAmount,
   formatPriceEgp,
   getEffectiveProductPrice,
   isDiscountActive,
+  isProductAvailable,
 } from '../../utils/catalogLogic';
 import { getCategoryName } from '../../constants/categories';
 import { buildProductImageAlt } from '../../utils/seo';
@@ -110,6 +112,7 @@ export function MobileProductSheet({
 
   if (!safeProduct) return null;
 
+  const isAvailable = isProductAvailable(safeProduct);
   const images = safeProduct.images.length > 0 ? safeProduct.images : [''];
   const safeImageIdx = activeImageIdx < images.length ? activeImageIdx : 0;
   const hasDiscount = isDiscountActive(safeProduct);
@@ -239,12 +242,12 @@ export function MobileProductSheet({
               <span aria-hidden="true"> · </span>
               <span
                 className={
-                  safeProduct.inStock
+                  isAvailable
                     ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-amber-700 dark:text-amber-400'
+                    : 'font-extrabold text-red-600 dark:text-red-400'
                 }
               >
-                {safeProduct.inStock ? 'متوفر الآن للطلب' : 'غير متوفر حاليًا'}
+                {isAvailable ? 'متوفر الآن للطلب' : OUT_OF_STOCK_LABEL}
               </span>
             </p>
 
@@ -364,12 +367,12 @@ export function MobileProductSheet({
           <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
             <span
               className={`inline-flex items-center rounded-lg px-2.5 py-1 border ${
-                safeProduct.inStock
+                isAvailable
                   ? 'bg-[#F2FAFF] dark:bg-[#0E264A] border-[#CBE7FA] dark:border-[#1E3F73] text-[#0284C7] dark:text-[#38BDF8]'
-                  : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800/60 text-amber-700 dark:text-amber-400'
+                  : 'bg-red-50 dark:bg-red-950/35 border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 font-extrabold'
               }`}
             >
-              {safeProduct.inStock ? 'متوفر الآن للطلب' : 'غير متوفر حاليًا'}
+              {isAvailable ? 'متوفر الآن للطلب' : OUT_OF_STOCK_LABEL}
             </span>
 
             {showCategoryBadge && (
@@ -484,33 +487,35 @@ export function MobileProductSheet({
             </div>
           )}
 
-          {/* Quantity Stepper */}
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#F8FCFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] px-3.5 py-2.5">
-            <span className="text-xs font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
-              الكمية المطلوبة:
-            </span>
-            <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-0.5">
-              <button
-                type="button"
-                onClick={() => setQuantity((q) => Math.max(1, q - 1))}
-                aria-label="تقليل الكمية"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] dark:text-[#F0F9FF] active:bg-[#F2FAFF] dark:active:bg-[#153460] cursor-pointer"
-              >
-                <Minus className="h-4 w-4" aria-hidden="true" />
-              </button>
-              <span className="font-num min-w-[30px] text-center text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
-                {quantity}
+          {/* Quantity Stepper (available products only) */}
+          {isAvailable && (
+            <div className="flex items-center justify-between gap-3 rounded-2xl bg-[#F8FCFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] px-3.5 py-2.5">
+              <span className="text-xs font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
+                الكمية المطلوبة:
               </span>
-              <button
-                type="button"
-                onClick={() => setQuantity((q) => Math.min(20, q + 1))}
-                aria-label="زيادة الكمية"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] dark:text-[#F0F9FF] active:bg-[#F2FAFF] dark:active:bg-[#153460] cursor-pointer"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                  aria-label="تقليل الكمية"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] dark:text-[#F0F9FF] active:bg-[#F2FAFF] dark:active:bg-[#153460] cursor-pointer"
+                >
+                  <Minus className="h-4 w-4" aria-hidden="true" />
+                </button>
+                <span className="font-num min-w-[30px] text-center text-sm font-extrabold text-[#0B1F3A] dark:text-[#F0F9FF]">
+                  {quantity}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setQuantity((q) => Math.min(20, q + 1))}
+                  aria-label="زيادة الكمية"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#0B1F3A] dark:text-[#F0F9FF] active:bg-[#F2FAFF] dark:active:bg-[#153460] cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Technical Specifications */}
           {safeProduct.specs.length > 0 && (
@@ -625,42 +630,52 @@ export function MobileProductSheet({
           )}
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              disabled={justAdded}
-              onClick={() =>
-                triggerAdd(safeProduct, {
-                  selectedOption,
-                  quantity,
-                })
-              }
-              aria-label={`أضف ${safeProduct.name} إلى السلة`}
-              className={`inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 py-3 text-xs min-[380px]:text-sm font-extrabold transition-all duration-150 active:scale-[0.98] whitespace-nowrap cursor-pointer ${
-                justAdded
-                  ? 'bg-emerald-600 text-white border border-emerald-600'
-                  : 'bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE] hover:bg-[#E2F3FE] dark:hover:bg-[#153460]'
-              }`}
-            >
-              {justAdded ? (
-                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-              ) : (
-                <ShoppingCart className="h-4 w-4 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
-              )}
-              <span>{justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}</span>
-            </button>
+            {isAvailable ? (
+              <>
+                <button
+                  type="button"
+                  disabled={justAdded}
+                  onClick={() =>
+                    triggerAdd(safeProduct, {
+                      selectedOption,
+                      quantity,
+                    })
+                  }
+                  aria-label={`أضف ${safeProduct.name} إلى السلة`}
+                  className={`inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl px-2.5 py-3 text-xs min-[380px]:text-sm font-extrabold transition-all duration-150 active:scale-[0.98] whitespace-nowrap cursor-pointer ${
+                    justAdded
+                      ? 'bg-emerald-600 text-white border border-emerald-600'
+                      : 'bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE] hover:bg-[#E2F3FE] dark:hover:bg-[#153460]'
+                  }`}
+                >
+                  {justAdded ? (
+                    <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ShoppingCart className="h-4 w-4 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
+                  )}
+                  <span>{justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                const target = safeProduct;
-                onClose();
-                onOrderProduct(target);
-              }}
-              className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-2.5 py-3 text-xs min-[380px]:text-sm font-extrabold text-white transition-all whitespace-nowrap cursor-pointer"
-            >
-              <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />
-              <span>طلب <bdi>WhatsApp</bdi></span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = safeProduct;
+                    onClose();
+                    onOrderProduct(target);
+                  }}
+                  className="inline-flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-2.5 py-3 text-xs min-[380px]:text-sm font-extrabold text-white transition-all whitespace-nowrap cursor-pointer"
+                >
+                  <ShoppingBag className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>طلب <bdi>WhatsApp</bdi></span>
+                </button>
+              </>
+            ) : (
+              <div className="flex min-h-[48px] flex-1 items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-3 py-2.5 text-center">
+                <span className="text-sm font-extrabold text-red-600 dark:text-red-400">
+                  {OUT_OF_STOCK_LABEL}
+                </span>
+              </div>
+            )}
 
             <button
               type="button"

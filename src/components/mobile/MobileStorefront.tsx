@@ -18,10 +18,12 @@ import { useSiteConfig } from '../../contexts/SiteConfigContext';
 import { useAddToCartButton, useCart } from '../../contexts/CartContext';
 import { Product, SortOption } from '../../types/store';
 import {
+  OUT_OF_STOCK_LABEL,
   calculateDiscountPercent,
   calculateSavingsAmount,
   formatPriceEgp,
   getEffectiveProductPrice,
+  isProductAvailable,
 } from '../../utils/catalogLogic';
 import { getCategoryIcon, getCategoryName, getOrderedCategories } from '../../constants/categories';
 import { recordUsefulActivity } from '../../utils/activityTracker';
@@ -127,6 +129,7 @@ export function MobileStorefront({
   };
 
   const handleStartOrder = (p: Product) => {
+    if (!isProductAvailable(p)) return;
     onOrderProduct(p);
     recordUsefulActivity('start_order', p.name);
   };
@@ -418,6 +421,7 @@ export function MobileStorefront({
               }
             >
               {discountedProducts.map((offer) => {
+                const isOfferAvailable = isProductAvailable(offer);
                 const effectivePrice = getEffectiveProductPrice(offer);
                 const pct = calculateDiscountPercent(offer.originalPrice, effectivePrice);
                 const savings = calculateSavingsAmount(offer.originalPrice, effectivePrice);
@@ -482,21 +486,29 @@ export function MobileStorefront({
                         </span>
                       </div>
 
-                      <div className="mt-2 flex items-center gap-1.5">
-                        <MobileOfferAddToCartButton product={offer} />
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleStartOrder(offer);
-                          }}
-                          aria-label={`طلب عرض ${offer.name}`}
-                          className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] active:scale-[0.98] px-2.5 py-2 text-[11px] font-extrabold text-white whitespace-nowrap cursor-pointer"
-                        >
-                          <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                          <span>طلب العرض</span>
-                        </button>
-                      </div>
+                      {isOfferAvailable ? (
+                        <div className="mt-2 flex items-center gap-1.5">
+                          <MobileOfferAddToCartButton product={offer} />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleStartOrder(offer);
+                            }}
+                            aria-label={`طلب عرض ${offer.name}`}
+                            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] active:scale-[0.98] px-2.5 py-2 text-[11px] font-extrabold text-white whitespace-nowrap cursor-pointer"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                            <span>طلب العرض</span>
+                          </button>
+                        </div>
+                      ) : (
+                        <div className="mt-2 flex min-h-[42px] w-full items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-3 py-2 text-center">
+                          <span className="text-xs font-extrabold text-red-600 dark:text-red-400">
+                            {OUT_OF_STOCK_LABEL}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </article>
                 );

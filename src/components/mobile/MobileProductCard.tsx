@@ -3,10 +3,12 @@ import { useState } from 'react';
 import { Product } from '../../types/store';
 import { useAddToCartButton, useCart } from '../../contexts/CartContext';
 import {
+  OUT_OF_STOCK_LABEL,
   buildProductShareUrl,
   formatPriceEgp,
   getEffectiveProductPrice,
   isDiscountActive,
+  isProductAvailable,
 } from '../../utils/catalogLogic';
 import { buildProductImageAlt } from '../../utils/seo';
 import { ProductImage } from '../ProductImage';
@@ -30,6 +32,7 @@ export function MobileProductCard({
   const [copied, setCopied] = useState(false);
 
   const isFavorite = checkIsFavorite(product.id);
+  const isAvailable = isProductAvailable(product);
   const hasDiscount = isDiscountActive(product);
   const effectivePrice = getEffectiveProductPrice(product);
 
@@ -60,6 +63,7 @@ export function MobileProductCard({
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!isAvailable) return;
     triggerAdd(product, {
       selectedOption: product.options?.[0] || '',
       quantity: 1,
@@ -73,6 +77,7 @@ export function MobileProductCard({
 
   const handleOrder = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!isAvailable) return;
     onOrderProduct(product);
   };
 
@@ -143,11 +148,15 @@ export function MobileProductCard({
           </button>
         </div>
 
-        {(product.brand || !product.inStock) && (
+        {(product.brand || !isAvailable) && (
           <p className="mt-2 truncate text-[11px] font-semibold text-[#0284C7] dark:text-[#38BDF8]">
             {product.brand}
-            {product.brand && !product.inStock ? ' · ' : ''}
-            {!product.inStock ? 'غير متوفر حاليًا' : ''}
+            {product.brand && !isAvailable ? ' · ' : ''}
+            {!isAvailable && (
+              <span className="font-extrabold text-red-600 dark:text-red-400">
+                {OUT_OF_STOCK_LABEL}
+              </span>
+            )}
           </p>
         )}
 
@@ -185,35 +194,43 @@ export function MobileProductCard({
           )}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5 mt-2">
-          <button
-            type="button"
-            onClick={handleAddToCart}
-            disabled={justAdded}
-            aria-label={`أضف ${product.name} إلى السلة`}
-            title={justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}
-            className={`inline-flex min-h-[40px] items-center justify-center rounded-xl px-2 py-2 transition-all duration-150 active:scale-[0.97] cursor-pointer ${
-              justAdded
-                ? 'bg-emerald-600 text-white border border-emerald-600 shadow-xs'
-                : 'bg-[#F2FAFF] dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE]'
-            }`}
-          >
-            {justAdded ? (
-              <Check className="h-4 w-4 shrink-0 text-white" aria-hidden="true" />
-            ) : (
-              <ShoppingCart className="h-4 w-4 shrink-0 text-[#1D4ED8] dark:text-[#38BDF8]" aria-hidden="true" />
-            )}
-          </button>
+        {isAvailable ? (
+          <div className="grid grid-cols-2 gap-1.5 mt-2">
+            <button
+              type="button"
+              onClick={handleAddToCart}
+              disabled={justAdded}
+              aria-label={`أضف ${product.name} إلى السلة`}
+              title={justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}
+              className={`inline-flex min-h-[40px] items-center justify-center rounded-xl px-2 py-2 transition-all duration-150 active:scale-[0.97] cursor-pointer ${
+                justAdded
+                  ? 'bg-emerald-600 text-white border border-emerald-600 shadow-xs'
+                  : 'bg-[#F2FAFF] dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE]'
+              }`}
+            >
+              {justAdded ? (
+                <Check className="h-4 w-4 shrink-0 text-white" aria-hidden="true" />
+              ) : (
+                <ShoppingCart className="h-4 w-4 shrink-0 text-[#1D4ED8] dark:text-[#38BDF8]" aria-hidden="true" />
+              )}
+            </button>
 
-          <button
-            type="button"
-            onClick={handleOrder}
-            aria-label={`طلب المنتج ${product.name}`}
-            className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-2 py-2 text-[11px] font-extrabold text-white transition-all cursor-pointer"
-          >
-            <span>طلب واتساب</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleOrder}
+              aria-label={`طلب المنتج ${product.name}`}
+              className="inline-flex min-h-[40px] items-center justify-center gap-1 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-2 py-2 text-[11px] font-extrabold text-white transition-all cursor-pointer"
+            >
+              <span>طلب واتساب</span>
+            </button>
+          </div>
+        ) : (
+          <div className="mt-2 flex min-h-[40px] w-full items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-2.5 py-2 text-center">
+            <span className="text-xs font-extrabold text-red-600 dark:text-red-400">
+              {OUT_OF_STOCK_LABEL}
+            </span>
+          </div>
+        )}
       </div>
     </article>
   );

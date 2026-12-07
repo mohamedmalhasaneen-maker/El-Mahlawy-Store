@@ -4,6 +4,7 @@ import {
   formatPriceEgp,
   getEffectiveProductPrice,
   isDiscountActive,
+  isProductAvailable,
   roundCurrency,
 } from './catalogLogic';
 
@@ -86,7 +87,11 @@ export function upsertCartItem(
     quantity?: number;
     now?: number;
   }
-): { nextItems: CartItem[]; updatedItem: CartItem; wasExisting: boolean } {
+): { nextItems: CartItem[]; updatedItem: CartItem | null; wasExisting: boolean } {
+  if (!isProductAvailable(product)) {
+    return { nextItems: items, updatedItem: null, wasExisting: false };
+  }
+
   const hasExplicitOption = options?.selectedOption !== undefined;
   const resolvedOption = normalizeCartOption(
     hasExplicitOption ? options?.selectedOption : product.options?.[0] || ''
@@ -156,7 +161,7 @@ function areProductSnapshotsEquivalent(a: Product, b: Product): boolean {
     a.discountValue === b.discountValue &&
     a.discountStartDate === b.discountStartDate &&
     a.discountEndDate === b.discountEndDate &&
-    a.inStock === b.inStock &&
+    isProductAvailable(a) === isProductAvailable(b) &&
     a.updatedAt === b.updatedAt &&
     (a.images[0] || '') === (b.images[0] || '') &&
     a.images.length === b.images.length
@@ -240,17 +245,71 @@ export function getCartTotals(
   };
 }
 
+export interface CartAvailabilitySummary {
+  availableItems: CartItem[];
+  unavailableItems: CartItem[];
+  hasUnavailableItems: boolean;
+  canCheckout: boolean;
+}
+
+export function getCartAvailabilitySummary(
+  items: CartItem[],
+  liveProducts?: ReadonlyArray<Product>
+): CartAvailabilitySummary {
+  const productMap = new Map<string, Product>();
+  if (Array.isArray(liveProducts)) {
+    for (const p of liveProducts) {
+      if (p && p.id) {
+        productMap.set(p.id, p);
+      }
+    }
+  }
+
+  const availableItems: CartItem[] = [];
+  const unavailableItems: CartItem[] = [];
+
+  for (const item of items) {
+    const resolved = productMap.get(item.productId) || item.productSnapshot;
+    if (isProductAvailable(resolved)) {
+      availableItems.push(
+        resolved === item.productSnapshot ? item : { ...item, productSnapshot: resolved }
+      );
+    } else {
+      unavailableItems.push(
+        resolved === item.productSnapshot ? item : { ...item, productSnapshot: resolved }
+      );
+    }
+  }
+
+  return {
+    availableItems,
+    unavailableItems,
+    hasUnavailableItems: unavailableItems.length > 0,
+    canCheckout: availableItems.length > 0 && unavailableItems.length === 0,
+  };
+}
+
 export function buildCartWhatsAppOrderUrl(params: {
   items: CartItem[];
+  liveProducts?: ReadonlyArray<Product>;
+  allowPartialCheckout?: boolean;
   storeName?: string;
   primaryWhatsApp?: string;
   referenceDate?: Date;
 }): string {
+  const { availableItems, hasUnavailableItems } = getCartAvailabilitySummary(
+    params.items,
+    params.liveProducts
+  );
+  if ((!params.allowPartialCheckout && hasUnavailableItems) || availableItems.length === 0) {
+    return '';
+  }
+
   const rawPhone = (params.primaryWhatsApp || STORE_INFO.primaryWhatsApp).replace(/\D/g, '');
   const phone = rawPhone || STORE_INFO.primaryWhatsApp;
   const storeName = params.storeName || STORE_INFO.storeName;
   const refDate = params.referenceDate ?? new Date();
-  const { totalPrice, totalQuantity, totalSavings } = getCartTotals(params.items, refDate);
+  const { totalPrice, totalQuantity, totalSavings } = getCartTotals(availableItems, refDate);
 
   const lines: string[] = [
     `مرحبًا ${storeName} 👋`,
@@ -258,7 +317,7 @@ export function buildCartWhatsAppOrderUrl(params: {
     '',
   ];
 
-  params.items.forEach((item, idx) => {
+  availableItems.forEach((item, idx) => {
     const p = item.productSnapshot;
     const unit = getEffectiveProductPrice(p, refDate);
     const subtotal = roundCurrency(unit * item.quantity);

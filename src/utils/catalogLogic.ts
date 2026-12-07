@@ -394,6 +394,32 @@ export function isDiscountActive(
   return getDiscountScheduleStatus(product, referenceDate) === 'active';
 }
 
+export const OUT_OF_STOCK_LABEL = 'غير متوفر حاليًا';
+
+export function isProductAvailable(
+  product: { inStock?: unknown } | null | undefined
+): boolean {
+  if (!product || typeof product !== 'object') return false;
+  const raw = product.inStock;
+  if (raw === undefined || raw === null) return true;
+  if (typeof raw === 'boolean') return raw;
+  if (typeof raw === 'number') return raw !== 0;
+  if (typeof raw === 'string') {
+    const normalized = raw.trim().toLowerCase();
+    if (
+      normalized === 'false' ||
+      normalized === '0' ||
+      normalized === 'no' ||
+      normalized === 'out_of_stock' ||
+      normalized === 'unavailable'
+    ) {
+      return false;
+    }
+    return true;
+  }
+  return Boolean(raw);
+}
+
 export function getEffectiveProductPrice(
   product: Pick<
     Product,
@@ -488,7 +514,7 @@ export interface WhatsAppOrderParams {
     | 'discountStartDate'
     | 'discountEndDate'
     | 'images'
-  >;
+  > & { inStock?: Product['inStock'] };
   selectedOption?: string;
   quantity?: number;
   notes?: string;
@@ -558,6 +584,9 @@ export function buildWhatsAppOrderMessage({
 }
 
 export function buildWhatsAppOrderUrl(params: WhatsAppOrderParams): string {
+  if (!isProductAvailable(params.product)) {
+    return '';
+  }
   const rawPhone = (params.whatsappNumber || STORE_INFO.primaryWhatsApp).replace(/\D/g, '');
   const phone = rawPhone || STORE_INFO.primaryWhatsApp;
   const message = buildWhatsAppOrderMessage(params);
@@ -813,7 +842,7 @@ export function sanitizeProductPayload(
     discountValue,
     discountStartDate,
     discountEndDate,
-    inStock: Boolean(input.inStock),
+    inStock: isProductAvailable(input),
     isFeatured: Boolean(input.isFeatured),
     featuredOrder: Boolean(input.isFeatured)
       ? input.featuredOrder !== undefined && Number.isFinite(Number(input.featuredOrder))

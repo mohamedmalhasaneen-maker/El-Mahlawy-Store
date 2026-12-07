@@ -1,5 +1,6 @@
 import { Product } from '../types/store';
 import { CartItem } from './cartLogic';
+import { isProductAvailable } from './catalogLogic';
 
 export type ProductResolutionStatus = 'found' | 'not_found' | 'offline_unavailable';
 
@@ -36,7 +37,7 @@ export function normalizeProductForDisplay(product: Product): Product {
       typeof product.discountStartDate === 'string' ? product.discountStartDate : '',
     discountEndDate:
       typeof product.discountEndDate === 'string' ? product.discountEndDate : '',
-    inStock: product.inStock !== false,
+    inStock: isProductAvailable(product),
     isFeatured: Boolean(product.isFeatured),
     featuredOrder:
       typeof product.featuredOrder === 'number' && Number.isFinite(product.featuredOrder)

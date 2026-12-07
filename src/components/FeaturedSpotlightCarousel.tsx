@@ -10,11 +10,13 @@ import {
 import { useSiteConfig } from '../contexts/SiteConfigContext';
 import { Product } from '../types/store';
 import {
+  OUT_OF_STOCK_LABEL,
   buildWhatsAppOrderUrl,
   calculateDiscountPercent,
   formatPriceEgp,
   getEffectiveProductPrice,
   isDiscountActive,
+  isProductAvailable,
 } from '../utils/catalogLogic';
 import {
   AUTO_PLAY_INTERVAL_MS,
@@ -481,19 +483,22 @@ export function FeaturedSpotlightCarousel({
         >
           {slides.map((slide) => {
             const product = slide.product;
+            const isAvailable = isProductAvailable(product);
             const effectivePrice = getEffectiveProductPrice(product);
             const discountActive = isDiscountActive(product);
             const showCategory =
               Boolean(product.category) && product.category.trim() !== 'عام';
-            const whatsappUrl = buildWhatsAppOrderUrl({
-              product,
-              selectedOption: product.options[0],
-              quantity: 1,
-              baseOrigin: publicOrigin,
-              whatsappNumber: siteConfig.primaryWhatsApp,
-              storeName: siteConfig.storeName,
-              storeSubtitle: siteConfig.storeSubtitle,
-            });
+            const whatsappUrl = isAvailable
+              ? buildWhatsAppOrderUrl({
+                  product,
+                  selectedOption: product.options[0],
+                  quantity: 1,
+                  baseOrigin: publicOrigin,
+                  whatsappNumber: siteConfig.primaryWhatsApp,
+                  storeName: siteConfig.storeName,
+                  storeSubtitle: siteConfig.storeSubtitle,
+                })
+              : '';
             const isCurrentLogical = slide.logicalIndex === activeLogicalIndex && !slide.isClone;
 
             return (
@@ -514,9 +519,9 @@ export function FeaturedSpotlightCarousel({
                     aria-label={`استعراض ${product.name}`}
                     className="group relative block w-full text-right cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1D4ED8] rounded-2xl"
                   >
-                    {!product.inStock && (
-                      <span className="absolute top-2.5 left-2.5 z-20 rounded-lg bg-slate-800/90 px-2 py-0.5 text-[11px] font-semibold text-white">
-                        غير متوفر حاليًا
+                    {!isAvailable && (
+                      <span className="absolute top-2.5 left-2.5 z-20 rounded-lg bg-red-600/95 px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs">
+                        {OUT_OF_STOCK_LABEL}
                       </span>
                     )}
 
@@ -574,36 +579,44 @@ export function FeaturedSpotlightCarousel({
                   </button>
                 </div>
 
-                {/* Action Buttons: Purchase / Order + View Details */}
+                {/* Action Buttons: Purchase / Order (when available) + View Details */}
                 <div className="mt-3.5 grid grid-cols-2 gap-2">
-                  {onOrderProduct ? (
-                    <button
-                      type="button"
-                      tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        if (didSwipeRef.current) return;
-                        onOrderProduct(product);
-                      }}
-                      aria-label={`طلب المنتج: ${product.name}`}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-3 py-2 text-xs font-extrabold text-white transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
-                    >
-                      <ShoppingBag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>طلب المنتج</span>
-                    </button>
+                  {isAvailable ? (
+                    onOrderProduct ? (
+                      <button
+                        type="button"
+                        tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (didSwipeRef.current) return;
+                          onOrderProduct(product);
+                        }}
+                        aria-label={`طلب المنتج: ${product.name}`}
+                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-3 py-2 text-xs font-extrabold text-white transition-all whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
+                      >
+                        <ShoppingBag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>طلب المنتج</span>
+                      </button>
+                    ) : whatsappUrl ? (
+                      <a
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(e) => e.stopPropagation()}
+                        tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
+                        aria-label={`طلب المنتج عبر واتساب: ${product.name}`}
+                        className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-3 py-2 text-xs font-extrabold text-white transition-all whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>اطلب عبر واتساب</span>
+                      </a>
+                    ) : null
                   ) : (
-                    <a
-                      href={whatsappUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      tabIndex={itemCount > 1 && !isCurrentLogical ? -1 : 0}
-                      aria-label={`طلب المنتج عبر واتساب: ${product.name}`}
-                      className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] active:scale-[0.98] px-3 py-2 text-xs font-extrabold text-white transition-all whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8]"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                      <span>اطلب عبر واتساب</span>
-                    </a>
+                    <div className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-2.5 py-2 text-center">
+                      <span className="text-xs font-extrabold text-red-600 dark:text-red-400 whitespace-nowrap">
+                        {OUT_OF_STOCK_LABEL}
+                      </span>
+                    </div>
                   )}
 
                   <button

@@ -19,6 +19,7 @@ import {
   filterAndSortProducts,
   getDiscountedProducts,
   getFeaturedProducts,
+  isProductAvailable,
   isStorefrontShowingFeatured,
 } from './utils/catalogLogic';
 import { DEFAULT_SITE_CONFIG, SiteConfig, sanitizeSiteConfig } from './utils/siteConfig';
@@ -380,6 +381,14 @@ export default function App() {
       normalizeProductForDisplay(selectedProduct)
     );
   }, [selectedProduct, products, adminProducts, currentUser, isCloudAdmin]);
+
+  const activeMobileOrderProduct = useMemo(() => {
+    if (!mobileOrderProduct) return null;
+    return (
+      findExactProductInList(products, mobileOrderProduct.id) ||
+      normalizeProductForDisplay(mobileOrderProduct)
+    );
+  }, [mobileOrderProduct, products]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -1004,7 +1013,12 @@ export default function App() {
               heroSpotlightProduct={heroSpotlightProduct}
               onOpenRatingModal={() => setIsRatingModalOpen(true)}
               onSelectProduct={(p) => handleSelectProduct(p)}
-              onOrderProduct={(p) => setMobileOrderProduct(normalizeProductForDisplay(p))}
+              onOrderProduct={(p) => {
+                const resolved =
+                  findExactProductInList(products, p.id) || normalizeProductForDisplay(p);
+                if (!isProductAvailable(resolved)) return;
+                setMobileOrderProduct(resolved);
+              }}
               onOpenCart={() => {
                 setCartTab('cart');
                 setIsCartOpen(true);
@@ -1287,13 +1301,16 @@ export default function App() {
               product={activeDisplayProduct}
               onClose={() => handleSelectProduct(null)}
               onOrderProduct={(p) => {
-                setMobileOrderProduct(normalizeProductForDisplay(p));
-                recordUsefulActivity('start_order', p.name);
+                const resolved =
+                  findExactProductInList(products, p.id) || normalizeProductForDisplay(p);
+                if (!isProductAvailable(resolved)) return;
+                setMobileOrderProduct(resolved);
+                recordUsefulActivity('start_order', resolved.name);
               }}
               publicOrigin={publicOrigin}
             />
             <MobileOrderSheet
-              product={mobileOrderProduct}
+              product={activeMobileOrderProduct}
               onClose={() => setMobileOrderProduct(null)}
               publicOrigin={publicOrigin}
             />

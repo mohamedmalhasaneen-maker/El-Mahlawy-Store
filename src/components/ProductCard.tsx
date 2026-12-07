@@ -4,11 +4,13 @@ import { useSiteConfig } from '../contexts/SiteConfigContext';
 import { useAddToCartButton, useCart } from '../contexts/CartContext';
 import { Product } from '../types/store';
 import {
+  OUT_OF_STOCK_LABEL,
   buildProductShareUrl,
   buildWhatsAppOrderUrl,
   formatPriceEgp,
   getEffectiveProductPrice,
   isDiscountActive,
+  isProductAvailable,
 } from '../utils/catalogLogic';
 import { buildProductImageAlt } from '../utils/seo';
 import { ProductImage } from './ProductImage';
@@ -27,18 +29,21 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
   const [copied, setCopied] = useState(false);
 
   const isFavorite = checkIsFavorite(product.id);
+  const isAvailable = isProductAvailable(product);
   const hasDiscount = isDiscountActive(product);
   const effectivePrice = getEffectiveProductPrice(product);
 
-  const whatsappUrl = buildWhatsAppOrderUrl({
-    product,
-    selectedOption: product.options[0],
-    quantity: 1,
-    baseOrigin: publicOrigin,
-    whatsappNumber: siteConfig.primaryWhatsApp,
-    storeName: siteConfig.storeName,
-    storeSubtitle: siteConfig.storeSubtitle,
-  });
+  const whatsappUrl = isAvailable
+    ? buildWhatsAppOrderUrl({
+        product,
+        selectedOption: product.options[0],
+        quantity: 1,
+        baseOrigin: publicOrigin,
+        whatsappNumber: siteConfig.primaryWhatsApp,
+        storeName: siteConfig.storeName,
+        storeSubtitle: siteConfig.storeSubtitle,
+      })
+    : '';
 
   const shareUrl = buildProductShareUrl(product.id, publicOrigin);
 
@@ -71,6 +76,7 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (!isAvailable) return;
     triggerAdd(product, {
       selectedOption: product.options?.[0] || '',
       quantity: 1,
@@ -110,9 +116,9 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
               />
             )}
 
-            {!product.inStock && (
-              <span className="absolute top-3 left-3 z-20 rounded-lg bg-slate-800/95 px-2.5 py-1 text-xs font-semibold text-white">
-                غير متوفر حاليًا
+            {!isAvailable && (
+              <span className="absolute top-3 left-3 z-20 rounded-lg bg-red-600/95 px-2.5 py-1 text-xs font-extrabold text-white shadow-xs">
+                {OUT_OF_STOCK_LABEL}
               </span>
             )}
 
@@ -214,48 +220,73 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
           </div>
 
           <span
-            className={`text-xs font-semibold ${
-              product.inStock
-                ? 'text-[#0284C7] dark:text-[#38BDF8]'
-                : 'text-amber-700 dark:text-amber-400'
+            className={`text-xs ${
+              isAvailable
+                ? 'font-semibold text-[#0284C7] dark:text-[#38BDF8]'
+                : 'font-extrabold text-red-600 dark:text-red-400'
             }`}
           >
-            {product.inStock ? 'متوفر' : 'نفذت الكمية'}
+            {isAvailable ? 'متوفر' : OUT_OF_STOCK_LABEL}
           </span>
         </div>
 
-        <div className="grid grid-cols-1 gap-2.5">
-          <a
-            href={whatsappUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            aria-label={`طلب المنتج عبر واتساب: ${product.name}`}
-            className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-4 py-2.5 text-xs sm:text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>طلب المنتج عبر واتساب</span>
-          </a>
+        {isAvailable ? (
+          <div className="grid grid-cols-1 gap-2.5">
+            {whatsappUrl && (
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                aria-label={`طلب المنتج عبر واتساب: ${product.name}`}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E40AF] px-4 py-2.5 text-xs sm:text-sm font-bold text-white transition-colors whitespace-nowrap shrink-0"
+              >
+                <MessageCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>طلب المنتج عبر واتساب</span>
+              </a>
+            )}
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={handleAddToCart}
-              disabled={justAdded}
-              aria-label={`أضف ${product.name} إلى السلة`}
-              className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer ${
-                justAdded
-                  ? 'bg-emerald-600 text-white border border-emerald-600 shadow-xs'
-                  : 'bg-[#F2FAFF] dark:bg-[#0B1F3A] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE]'
-              }`}
-            >
-              {justAdded ? (
-                <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
-              ) : (
-                <ShoppingCart className="h-4 w-4 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
-              )}
-              <span>{justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}</span>
-            </button>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleAddToCart}
+                disabled={justAdded}
+                aria-label={`أضف ${product.name} إلى السلة`}
+                className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-2.5 py-2 text-xs font-bold transition-all duration-150 active:scale-[0.97] whitespace-nowrap cursor-pointer ${
+                  justAdded
+                    ? 'bg-emerald-600 text-white border border-emerald-600 shadow-xs'
+                    : 'bg-[#F2FAFF] dark:bg-[#0B1F3A] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] border border-[#CBE7FA] dark:border-[#1E3F73] text-[#0F294A] dark:text-[#E0F2FE]'
+                }`}
+              >
+                {justAdded ? (
+                  <Check className="h-4 w-4 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ShoppingCart className="h-4 w-4 shrink-0 text-[#0284C7] dark:text-[#38BDF8]" aria-hidden="true" />
+                )}
+                <span>{justAdded ? 'تمت الإضافة' : 'أضف إلى السلة'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleOpenCardDetails();
+                }}
+                aria-label={`عرض التفاصيل: ${product.name}`}
+                className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#F2FAFF] dark:bg-[#0B1F3A] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] border border-[#CBE7FA] dark:border-[#1E3F73] px-3 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] transition-colors cursor-pointer"
+              >
+                <Eye className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8]" />
+                <span>التفاصيل</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5">
+            <div className="flex min-h-[44px] w-full items-center justify-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-4 py-2.5 text-center">
+              <span className="text-sm font-extrabold text-red-600 dark:text-red-400">
+                {OUT_OF_STOCK_LABEL}
+              </span>
+            </div>
 
             <button
               type="button"
@@ -264,13 +295,13 @@ export function ProductCard({ product, onViewDetails, publicOrigin }: ProductCar
                 handleOpenCardDetails();
               }}
               aria-label={`عرض التفاصيل: ${product.name}`}
-              className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#F2FAFF] dark:bg-[#0B1F3A] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] border border-[#CBE7FA] dark:border-[#1E3F73] px-3 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] transition-colors cursor-pointer"
+              className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#F2FAFF] dark:bg-[#0B1F3A] hover:bg-[#E2F3FE] dark:hover:bg-[#153460] border border-[#CBE7FA] dark:border-[#1E3F73] px-3 py-2 text-xs font-bold text-[#0F294A] dark:text-[#E0F2FE] transition-colors cursor-pointer"
             >
               <Eye className="h-4 w-4 text-[#0284C7] dark:text-[#38BDF8]" />
               <span>التفاصيل</span>
             </button>
           </div>
-        </div>
+        )}
       </div>
     </article>
   );

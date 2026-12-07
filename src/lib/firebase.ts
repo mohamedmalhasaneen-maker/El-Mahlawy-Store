@@ -36,7 +36,7 @@ import {
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { DiscountType, OperationType, Product, ProductFormInput } from '../types/store';
-import { sanitizeProductPayload } from '../utils/catalogLogic';
+import { isProductAvailable, sanitizeProductPayload } from '../utils/catalogLogic';
 import { getCategoryIdByName, getCategoryName } from '../constants/categories';
 import {
   AUTHORIZED_DEVELOPER_EMAIL,
@@ -571,7 +571,7 @@ export function mapDocToProduct(
     discountValue,
     discountStartDate: typeof data.discountStartDate === 'string' ? data.discountStartDate : '',
     discountEndDate: typeof data.discountEndDate === 'string' ? data.discountEndDate : '',
-    inStock: data.inStock !== false,
+    inStock: isProductAvailable({ inStock: data.inStock }),
     isFeatured: Boolean(data.isFeatured),
     featuredOrder:
       typeof data.featuredOrder === 'number' && Number.isFinite(data.featuredOrder)

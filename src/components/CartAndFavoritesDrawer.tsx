@@ -16,11 +16,16 @@ import { Product } from '../types/store';
 import { useSiteConfig } from '../contexts/SiteConfigContext';
 import { useCart } from '../contexts/CartContext';
 import { useNetworkStatus } from '../hooks/useNetworkStatus';
-import { buildCartWhatsAppOrderUrl } from '../utils/cartLogic';
 import {
+  buildCartWhatsAppOrderUrl,
+  getCartAvailabilitySummary,
+} from '../utils/cartLogic';
+import {
+  OUT_OF_STOCK_LABEL,
   formatPriceEgp,
   getEffectiveProductPrice,
   isDiscountActive,
+  isProductAvailable,
   roundCurrency,
 } from '../utils/catalogLogic';
 import { ProductImage } from './ProductImage';
@@ -81,9 +86,12 @@ export function CartAndFavoritesDrawer({
   if (!isOpen) return null;
 
   const favoriteProducts = products.filter((p) => favoriteIds.includes(p.id));
+  const cartAvailability = getCartAvailabilitySummary(cartItems, products);
+  const hasUnavailableItems = cartAvailability.hasUnavailableItems;
 
   const whatsappUrl = buildCartWhatsAppOrderUrl({
     items: cartItems,
+    liveProducts: products,
     storeName: siteConfig.storeName,
     primaryWhatsApp: siteConfig.primaryWhatsApp,
   });
@@ -93,9 +101,17 @@ export function CartAndFavoritesDrawer({
     setConfirmClearOpen(false);
   };
 
+  const handleRemoveUnavailableFromCart = () => {
+    for (const unavailableItem of cartAvailability.unavailableItems) {
+      removeFromCart(unavailableItem.cartKey);
+    }
+  };
+
   const handleAddFavoriteToCart = (product: Product) => {
     if (addedFavId === product.id) return;
-    addToCart(product, { quantity: 1 });
+    if (!isProductAvailable(product)) return;
+    const added = addToCart(product, { quantity: 1 });
+    if (!added) return;
     setAddedFavId(product.id);
     setTimeout(() => {
       setAddedFavId((prev) => (prev === product.id ? null : prev));
@@ -222,6 +238,7 @@ export function CartAndFavoritesDrawer({
                     {cartItems.map((item) => {
                       const product =
                         products.find((p) => p.id === item.productId) || item.productSnapshot;
+                      const isAvailable = isProductAvailable(product);
                       const unitPrice = getEffectiveProductPrice(product);
                       const hasDiscount = isDiscountActive(product);
                       const subtotal = roundCurrency(unitPrice * item.quantity);
@@ -235,7 +252,11 @@ export function CartAndFavoritesDrawer({
                         <div
                           key={item.cartKey}
                           onClick={handleOpenFromCart}
-                          className="flex items-start gap-3 rounded-2xl bg-[#F2FAFF] dark:bg-[#0E264A] border border-[#D8EEFB] dark:border-[#1E3F73] p-3 cursor-pointer hover:border-[#7DD3FC] dark:hover:border-[#38BDF8] transition-colors"
+                          className={`flex items-start gap-3 rounded-2xl border p-3 cursor-pointer transition-colors ${
+                            isAvailable
+                              ? 'bg-[#F2FAFF] dark:bg-[#0E264A] border-[#D8EEFB] dark:border-[#1E3F73] hover:border-[#7DD3FC] dark:hover:border-[#38BDF8]'
+                              : 'bg-red-50/75 dark:bg-red-950/25 border-red-300 dark:border-red-800/70 hover:border-red-400 dark:hover:border-red-700'
+                          }`}
                         >
                           <button
                             type="button"
@@ -268,6 +289,12 @@ export function CartAndFavoritesDrawer({
                               </h4>
                             </button>
 
+                            {!isAvailable && (
+                              <p className="mt-1 inline-flex items-center rounded-lg border border-red-200 dark:border-red-800/60 bg-red-100/80 dark:bg-red-950/50 px-2 py-0.5 text-xs font-extrabold text-red-600 dark:text-red-400">
+                                {OUT_OF_STOCK_LABEL}
+                              </p>
+                            )}
+
                             {item.selectedOption && (
                               <p className="mt-0.5 text-[11px] font-semibold text-[#0284C7] dark:text-[#38BDF8] truncate">
                                 الخيار: {item.selectedOption}
@@ -287,7 +314,13 @@ export function CartAndFavoritesDrawer({
                             </div>
 
                             <div className="mt-2 flex items-center justify-between gap-2">
-                              <p className="font-num text-sm font-extrabold text-[#1D4ED8] dark:text-[#38BDF8]">
+                              <p
+                                className={`font-num text-sm font-extrabold ${
+                                  isAvailable
+                                    ? 'text-[#1D4ED8] dark:text-[#38BDF8]'
+                                    : 'text-slate-400 dark:text-slate-500 line-through'
+                                }`}
+                              >
                                 {formatPriceEgp(subtotal)} ج.م
                               </p>
 
@@ -295,34 +328,36 @@ export function CartAndFavoritesDrawer({
                                 className="flex items-center gap-1.5"
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-0.5">
-                                  <button
-                                    type="button"
-                                    disabled={item.quantity <= 1}
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      updateCartQuantity(item.cartKey, item.quantity - 1);
-                                    }}
-                                    aria-label="تقليل الكمية"
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-[#F2FAFF] dark:hover:bg-[#163663] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                                  >
-                                    <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-                                  </button>
-                                  <span className="font-num min-w-[26px] text-center text-xs font-extrabold text-[#0B1F3A] dark:text-white">
-                                    {item.quantity}
-                                  </span>
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      updateCartQuantity(item.cartKey, item.quantity + 1);
-                                    }}
-                                    aria-label="زيادة الكمية"
-                                    className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-[#F2FAFF] dark:hover:bg-[#163663] cursor-pointer"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                  </button>
-                                </div>
+                                {isAvailable && (
+                                  <div className="inline-flex items-center rounded-xl bg-white dark:bg-[#081830] border border-[#CBE7FA] dark:border-[#1E3F73] p-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={item.quantity <= 1}
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        updateCartQuantity(item.cartKey, item.quantity - 1);
+                                      }}
+                                      aria-label="تقليل الكمية"
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-[#F2FAFF] dark:hover:bg-[#163663] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                    >
+                                      <Minus className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                    <span className="font-num min-w-[26px] text-center text-xs font-extrabold text-[#0B1F3A] dark:text-white">
+                                      {item.quantity}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        updateCartQuantity(item.cartKey, item.quantity + 1);
+                                      }}
+                                      aria-label="زيادة الكمية"
+                                      className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-700 dark:text-slate-200 hover:bg-[#F2FAFF] dark:hover:bg-[#163663] cursor-pointer"
+                                    >
+                                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                )}
 
                                 <button
                                   type="button"
@@ -364,6 +399,7 @@ export function CartAndFavoritesDrawer({
                   {favoriteProducts.map((p) => {
                     const eff = getEffectiveProductPrice(p);
                     const isAdded = addedFavId === p.id;
+                    const isFavAvailable = isProductAvailable(p);
                     const handleOpenFavorite = () => {
                       onClose();
                       onViewDetails(p);
@@ -411,26 +447,32 @@ export function CartAndFavoritesDrawer({
                           className="flex items-center gap-1.5 shrink-0"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleAddFavoriteToCart(p);
-                            }}
-                            disabled={isAdded}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
-                              isAdded
-                                ? 'bg-emerald-500 text-white'
-                                : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
-                            }`}
-                          >
-                            {isAdded ? (
-                              <Check className="h-3.5 w-3.5" aria-hidden="true" />
-                            ) : (
-                              <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
-                            <span>{isAdded ? 'أُضيف' : 'أضف إلى السلة'}</span>
-                          </button>
+                          {isFavAvailable ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAddFavoriteToCart(p);
+                              }}
+                              disabled={isAdded}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-colors cursor-pointer ${
+                                isAdded
+                                  ? 'bg-emerald-500 text-white'
+                                  : 'bg-[#1D4ED8] hover:bg-[#1E40AF] text-white'
+                              }`}
+                            >
+                              {isAdded ? (
+                                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                              ) : (
+                                <ShoppingCart className="h-3.5 w-3.5" aria-hidden="true" />
+                              )}
+                              <span>{isAdded ? 'أُضيف' : 'أضف إلى السلة'}</span>
+                            </button>
+                          ) : (
+                            <span className="inline-flex items-center rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-2.5 py-1.5 text-[11px] font-extrabold text-red-600 dark:text-red-400">
+                              {OUT_OF_STOCK_LABEL}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => {
@@ -477,7 +519,31 @@ export function CartAndFavoritesDrawer({
               </div>
             </div>
 
-            {isOnline ? (
+            {hasUnavailableItems || !whatsappUrl ? (
+              <div className="space-y-2.5">
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/90 dark:bg-red-950/35 px-3.5 py-2.5 text-xs font-bold text-red-700 dark:text-red-300 leading-relaxed space-y-1.5"
+                >
+                  <p className="font-extrabold text-red-600 dark:text-red-400">
+                    يوجد منتج {OUT_OF_STOCK_LABEL} في السلة
+                  </p>
+                  <p>
+                    لا يمكن إتمام الطلب أو إرسال المنتجات غير المتوفرة عبر واتساب. يرجى حذفها من السلة أولًا لإتمام طلب المنتجات المتوفرة.
+                  </p>
+                  {cartAvailability.unavailableItems.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleRemoveUnavailableFromCart}
+                      className="mt-1 inline-flex w-full min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 px-3 py-1.5 text-xs font-extrabold text-white transition-colors cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>حذف المنتجات غير المتوفرة من السلة</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : isOnline ? (
               <a
                 href={whatsappUrl}
                 target="_blank"

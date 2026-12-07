@@ -8,6 +8,7 @@ import React, {
   useState,
 } from 'react';
 import { Product } from '../types/store';
+import { isProductAvailable } from '../utils/catalogLogic';
 import {
   CartItem,
   CartTotals,
@@ -44,7 +45,7 @@ interface CartContextValue {
   favoriteIds: string[];
   totals: CartTotals;
   isHydrated: boolean;
-  addToCart: (product: Product, options?: AddToCartOptions) => CartItem;
+  addToCart: (product: Product, options?: AddToCartOptions) => CartItem | null;
   updateCartQuantity: (cartKey: string, nextQuantity: number) => void;
   removeFromCart: (cartKey: string) => void;
   clearCart: () => void;
@@ -68,6 +69,9 @@ export function CartProvider({
 
   const cartItemsRef = useRef<CartItem[]>(cartItems);
   cartItemsRef.current = cartItems;
+
+  const productsRef = useRef<Product[]>(products);
+  productsRef.current = products;
 
   const favoriteIdsRef = useRef<string[]>(favoriteIds);
   favoriteIdsRef.current = favoriteIds;
@@ -185,12 +189,24 @@ export function CartProvider({
   }, [products, enqueueCartPersist]);
 
   const addToCart = useCallback(
-    (product: Product, options?: AddToCartOptions): CartItem => {
+    (product: Product, options?: AddToCartOptions): CartItem | null => {
+      const latestProduct =
+        productsRef.current.find((p) => p.id === product.id) || product;
+      if (!isProductAvailable(latestProduct)) {
+        return null;
+      }
       hasUserMutatedCartRef.current = true;
-      const { nextItems, updatedItem } = upsertCartItem(cartItemsRef.current, product, {
-        selectedOption: options?.selectedOption,
-        quantity: options?.quantity,
-      });
+      const { nextItems, updatedItem } = upsertCartItem(
+        cartItemsRef.current,
+        latestProduct,
+        {
+          selectedOption: options?.selectedOption,
+          quantity: options?.quantity,
+        }
+      );
+      if (!updatedItem) {
+        return null;
+      }
       cartItemsRef.current = nextItems;
       setCartItems(nextItems);
       lsSaveCartItems(nextItems);
@@ -202,8 +218,18 @@ export function CartProvider({
 
   const updateCartQuantity = useCallback(
     (cartKey: string, nextQuantity: number) => {
-      hasUserMutatedCartRef.current = true;
       const current = cartItemsRef.current;
+      const existing = current.find((item) => item.cartKey === cartKey);
+      if (existing && nextQuantity > existing.quantity) {
+        const latestProduct =
+          productsRef.current.find((p) => p.id === existing.productId) ||
+          existing.productSnapshot;
+        if (!isProductAvailable(latestProduct)) {
+          return;
+        }
+      }
+
+      hasUserMutatedCartRef.current = true;
       const nextItems = setCartItemQuantity(current, cartKey, nextQuantity);
       cartItemsRef.current = nextItems;
       setCartItems(nextItems);
@@ -338,8 +364,10 @@ export function useAddToCartButton(resetDelayMs = 1100) {
   const triggerAdd = useCallback(
     (product: Product, options?: AddToCartOptions): boolean => {
       if (lockRef.current) return false;
+      if (!isProductAvailable(product)) return false;
+      const added = addToCart(product, options);
+      if (!added) return false;
       lockRef.current = true;
-      addToCart(product, options);
       setJustAdded(true);
 
       if (typeof window !== 'undefined') {
